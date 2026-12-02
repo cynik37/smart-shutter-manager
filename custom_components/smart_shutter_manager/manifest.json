@@ -1,10 +1,10 @@
 {
   "domain": "smart_shutter_manager",
   "name": "Smart Shutter Manager",
-  "codeowners": ["@cynik"],
+  "codeowners": ["@cynik37"],
   "config_flow": true,
   "documentation": "https://github.com/cynik37/smart-shutter-manager",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/cynik37/smart-shutter-manager/issues",
-  "version": "0.0.6"
+  "version": "0.0.7"
 }
