@@ -281,8 +281,8 @@ class SmartShutterCard extends HTMLElement {
       const ratio = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
       const persienne = Number(this._config.persienne_position ?? 15);
       let rawPercent = Math.round((1 - ratio) * 100);
-      if (rawPercent > 2 && rawPercent < persienne) {
-        rawPercent = persienne;
+      if (rawPercent > 2) {
+        rawPercent = Math.max(rawPercent, persienne);
       }
       this._dragPercent = rawPercent;
       this._applyVisualPosition(this._dragPercent, true, false);
