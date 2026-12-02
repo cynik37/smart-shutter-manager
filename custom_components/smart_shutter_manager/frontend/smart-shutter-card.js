@@ -9,9 +9,9 @@ class SmartShutterCard extends HTMLElement {
   getGridOptions() {
     return {
       columns: 6,
-      min_columns: 4,
-      rows: 6,
-      min_rows: 4,
+      min_columns: 6,
+      rows: 3,
+      min_rows: 3,
     };
   }
 
@@ -76,6 +76,7 @@ class SmartShutterCard extends HTMLElement {
     const coverId = this._config.entity;
     const base = coverId.replace("cover.", "");
     const states = this._hass.states;
+    const registry = this._hass.entities || {};
     const cover = states[coverId];
 
     let sensor = null;
@@ -85,12 +86,30 @@ class SmartShutterCard extends HTMLElement {
         break;
       }
     }
-    const prefix = sensor ? sensor.entity_id.replace("sensor.", "").replace("_etat_mouvement", "") : base;
-    const lockEntity = states[`switch.${prefix}_verrouillage`] || states[`switch.${base}_lock`];
-    const modeEntity = states[`select.${prefix}_mode`] || states[`select.mode_${base}`];
+
+    let lockEntity = null;
+    let modeEntity = null;
+
+    if (sensor && registry[sensor.entity_id]?.device_id) {
+      const devId = registry[sensor.entity_id].device_id;
+      for (const [entId, meta] of Object.entries(registry)) {
+        if (meta.device_id === devId) {
+          if (entId.startsWith("switch.")) lockEntity = states[entId];
+          if (entId.startsWith("select.")) modeEntity = states[entId];
+        }
+      }
+    }
+
+    if (!lockEntity) {
+      lockEntity = states[`switch.${base}_verrouillage`] || states[`switch.${base}_lock`];
+    }
+    if (!modeEntity) {
+      modeEntity = states[`select.${base}_mode`] || states[`select.mode_${base}`];
+    }
 
     return { cover, sensor, lockEntity, modeEntity };
   }
+
 
   _render() {
     const root = this.shadowRoot;
@@ -98,10 +117,15 @@ class SmartShutterCard extends HTMLElement {
 
     const style = document.createElement("style");
     style.textContent = `
+      :host {
+        display: block;
+        height: 100%;
+      }
       ha-card {
         position: relative;
         height: 100%;
-        min-height: 280px;
+        min-height: 0;
+        box-sizing: border-box;
         border-width: var(--ha-card-border-width, 1px);
         border-style: solid;
         border-color: var(--ha-card-border-color, transparent);
@@ -386,6 +410,7 @@ class SmartShutterCard extends HTMLElement {
     if (!cover) return;
 
     const locked = lockEntity ? lockEntity.state === "on" : Boolean(sensor?.attributes?.locked);
+    const modeVal = modeEntity ? modeEntity.state : (sensor?.attributes?.mode || "");
     this._isLocked = locked;
 
     const mvt = sensor ? sensor.state : "arret";
@@ -428,7 +453,6 @@ class SmartShutterCard extends HTMLElement {
     const handle = this.shadowRoot.getElementById("handleBox");
     handle.style.backgroundColor = locked ? "var(--disabled-text-color, rgba(160,160,160,0.45))" : "var(--primary-text-color)";
 
-    const modeVal = modeEntity ? modeEntity.state : sensor?.attributes?.mode;
     this.shadowRoot.getElementById("modeTxt").textContent = modeVal ? `Mode : ${modeVal}` : "";
 
     const nextBox = this.shadowRoot.getElementById("nextAutoBox");
