@@ -2,6 +2,9 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 import voluptuous as vol
+from pathlib import Path
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace.resources import ResourceStorageCollection
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, Event, ServiceCall, callback
