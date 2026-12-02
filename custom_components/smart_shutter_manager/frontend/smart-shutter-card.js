@@ -4,14 +4,16 @@ class SmartShutterCard extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._dragging = false;
     this._dragPercent = 0;
+    this._localMoving = null;
+    this._moveTimer = null;
   }
 
   getGridOptions() {
     return {
       columns: 6,
       min_columns: 4,
-      rows: 2,
-      min_rows: 2,
+      rows: 3,
+      min_rows: 3,
     };
   }
 
@@ -53,28 +55,52 @@ class SmartShutterCard extends HTMLElement {
       icon: "mdi:window-shutter",
       ...config,
     };
-    this._synced = false;
     this._render();
   }
 
   set hass(hass) {
     this._hass = hass;
     if (!this._config || !hass) return;
+    this._updateView();
+  }
 
-    if (!this._synced) {
-      this._synced = true;
-      hass.callService("smart_shutter_manager", "update_settings", {
-        entity_id: this._config.entity,
-        persienne_position: Number(this._config.persienne_position ?? 15),
-        travel_time: Number(this._config.travel_time ?? 18),
-      }).catch(() => {});
-    }
+  _storageKey(suffix) {
+    return `ssm_${this._config.entity}_${suffix}`;
+  }
+
+  _getLocalLocked() {
+    return localStorage.getItem(this._storageKey("locked")) === "true";
+  }
+
+  _setLocalLocked(val) {
+    localStorage.setItem(this._storageKey("locked"), val ? "true" : "false");
+  }
+
+  _getLocalMode(pos) {
+    const saved = localStorage.getItem(this._storageKey("mode"));
+    if (saved) return saved;
+    if (pos === 0) return "Nuit";
+    if (pos === 100) return "Jour";
+    return "Manuel";
+  }
+
+  _setLocalMode(mode) {
+    localStorage.setItem(this._storageKey("mode"), mode);
+  }
+
+  _startLocalMovement(dir) {
+    this._localMoving = dir;
+    if (this._moveTimer) clearTimeout(this._moveTimer);
+    const travel = Number(this._config.travel_time ?? 18) * 1000;
+    this._moveTimer = setTimeout(() => {
+      this._localMoving = null;
+      this._updateView();
+    }, Math.max(travel, 2000));
     this._updateView();
   }
 
   _getRelatedEntities() {
     const coverId = this._config.entity;
-    const base = coverId.replace("cover.", "").replace(/^volet_/, "");
     const states = this._hass.states;
     const registry = this._hass.entities || {};
     const cover = states[coverId];
@@ -83,31 +109,19 @@ class SmartShutterCard extends HTMLElement {
     let lockEntity = null;
     let modeEntity = null;
 
-    for (const st of Object.values(states)) {
-      if (st.entity_id.startsWith("sensor.") && st.attributes?.cover_entity === coverId) {
-        sensor = st;
-        break;
-      }
-    }
-
-    if (sensor && registry[sensor.entity_id]?.device_id) {
-      const devId = registry[sensor.entity_id].device_id;
-      for (const [entId, meta] of Object.entries(registry)) {
-        if (meta.device_id === devId) {
-          if (entId.startsWith("switch.")) lockEntity = states[entId];
-          if (entId.startsWith("select.")) modeEntity = states[entId];
-        }
-      }
-    }
-
-    if (!lockEntity || !modeEntity) {
-      for (const [entId, meta] of Object.entries(registry)) {
-        if (meta.platform === "smart_shutter_manager" && entId.includes(base)) {
-          const st = states[entId];
-          if (!st) continue;
-          if (!sensor && entId.startsWith("sensor.")) sensor = st;
-          if (!lockEntity && entId.startsWith("switch.")) lockEntity = st;
-          if (!modeEntity && entId.startsWith("select.")) modeEntity = st;
+    for (const [entId, meta] of Object.entries(registry)) {
+      if (meta.platform === "smart_shutter_manager") {
+        const st = states[entId];
+        if (st && st.attributes?.cover_entity === coverId) {
+          sensor = st;
+          const devId = meta.device_id;
+          for (const [eId, m] of Object.entries(registry)) {
+            if (m.device_id === devId) {
+              if (eId.startsWith("switch.")) lockEntity = states[eId];
+              if (eId.startsWith("select.")) modeEntity = states[eId];
+            }
+          }
+          break;
         }
       }
     }
@@ -333,18 +347,25 @@ class SmartShutterCard extends HTMLElement {
 
     iconBtn.addEventListener("click", () => {
       if (this._isLocked) return;
+      this._setLocalMode("Nuit");
+      this._startLocalMovement("closing", 0);
       this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
     });
 
     actionBtn.addEventListener("click", () => {
       const { sensor, lockEntity } = this._getRelatedEntities();
-      const mvt = sensor ? sensor.state : "arret";
+      const mvt = sensor ? sensor.state : this._localMoving;
       if (mvt === "opening" || mvt === "closing") {
+        this._localMoving = null;
+        this._localTarget = null;
+        if (this._moveTimer) clearTimeout(this._moveTimer);
         this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity });
+        this._updateView();
       } else if (lockEntity) {
         this._hass.callService("switch", "toggle", { entity_id: lockEntity.entity_id });
       } else {
-        this._hass.callService("smart_shutter_manager", "stop_or_lock", { entity_id: this._config.entity });
+        this._setLocalLocked(!this._getLocalLocked());
+        this._updateView();
       }
     });
 
@@ -354,7 +375,7 @@ class SmartShutterCard extends HTMLElement {
       const ratio = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
       const persienne = Number(this._config.persienne_position ?? 15);
       let rawPercent = Math.round((1 - ratio) * 100);
-      if (rawPercent > 2) {
+      if (rawPercent !== 0) {
         rawPercent = Math.max(rawPercent, persienne);
       }
       this._dragPercent = rawPercent;
@@ -378,12 +399,24 @@ class SmartShutterCard extends HTMLElement {
       this._dragging = false;
       const p = this._dragPercent;
       const persienne = Number(this._config.persienne_position ?? 15);
-      if (p >= 98) {
+      const cover = this._hass.states[this._config.entity];
+      const curPos = Number(cover?.attributes?.current_position ?? 0);
+
+      if (Math.max(p, 98) === p) {
+        this._setLocalMode("Jour");
+        if (curPos !== 100) this._startLocalMovement("opening", 100);
         this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
-      } else if (p <= 2) {
+      } else if (p === 0) {
+        this._setLocalMode("Nuit");
+        if (curPos !== 0) this._startLocalMovement("closing", 0);
         this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
       } else {
         const finalPos = Math.max(p, persienne);
+        this._setLocalMode("Manuel");
+        if (finalPos !== curPos) {
+          const dir = Math.max(finalPos, curPos) === finalPos ? "opening" : "closing";
+          this._startLocalMovement(dir, finalPos);
+        }
         this._hass.callService("cover", "set_cover_position", {
           entity_id: this._config.entity,
           position: finalPos,
@@ -396,7 +429,25 @@ class SmartShutterCard extends HTMLElement {
     window.addEventListener("pointerup", onEnd);
   }
 
-  _applyVisualPosition(openPercent, isDragging, isClosedZero) {
+  _startLocalMovement(dir, targetPos) {
+    this._localMoving = dir;
+    this._localTarget = targetPos;
+    if (this._moveTimer) clearTimeout(this._moveTimer);
+
+    const cover = this._hass?.states?.[this._config.entity];
+    const curPos = Number(cover?.attributes?.current_position ?? 0);
+    const travel = Number(this._config.travel_time ?? 18);
+    const diff = Math.abs(targetPos - curPos);
+    const durationMs = Math.max(Math.round((diff / 100) * travel * 1000) + 1000, 2000);
+
+    this._moveTimer = setTimeout(() => {
+      this._localMoving = null;
+      this._localTarget = null;
+      this._updateView();
+    }, durationMs);
+    this._updateView();
+  }
+    _applyVisualPosition(openPercent, isDragging, isClosedZero) {
     const persienne = Number(this._config.persienne_position ?? 15);
     const span = Math.max(100 - persienne, 1);
     const closedVisual = Math.min(Math.max(((100 - openPercent) / span) * 100, 0), 100);
@@ -416,18 +467,51 @@ class SmartShutterCard extends HTMLElement {
     handle.style.transform = `translate(-50%, -${closedVisual}%)`;
   }
 
+  _computeLocalNextAuto(locked, modeVal, targetPos) {
+    if (locked || modeVal === "Manuel") return { time: "", dir: "" };
+    const sun = this._hass.states["sun.sun"];
+    if (!sun) return { time: "", dir: "" };
+    const nextSetting = sun.attributes?.next_setting;
+    const nextRising = sun.attributes?.next_rising;
+    if (!nextSetting || !nextRising) return { time: "", dir: "" };
+
+    const dtSoir = new Date(new Date(nextSetting).getTime() + 15 * 60000);
+    const dtLever = new Date(new Date(nextRising).getTime() - 10 * 60000);
+    const fmt = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+    if (Math.max(dtSoir.getTime(), dtLever.getTime()) === dtSoir.getTime()) {
+      return targetPos !== 100 ? { time: fmt(dtLever), dir: "up" } : { time: "", dir: "" };
+    }
+    return targetPos !== 0 ? { time: fmt(dtSoir), dir: "down" } : { time: "", dir: "" };
+  }
+
   _updateView() {
     if (!this._hass || !this._config) return;
     const { cover, sensor, lockEntity, modeEntity } = this._getRelatedEntities();
     if (!cover) return;
 
-    const locked = lockEntity ? lockEntity.state === "on" : Boolean(sensor?.attributes?.locked);
+    const locked = lockEntity ? lockEntity.state === "on" : this._getLocalLocked();
     this._isLocked = locked;
 
-    const mvt = sensor ? sensor.state : "arret";
+    const coverState = cover.state;
+    const realPos = Number(cover.attributes.current_position ?? (coverState === "open" ? 100 : 0));
+
+    if (this._localMoving && this._localTarget !== null && realPos === this._localTarget) {
+      this._localMoving = null;
+      this._localTarget = null;
+      if (this._moveTimer) clearTimeout(this._moveTimer);
+    }
+
+    const mvt = sensor
+      ? sensor.state
+      : coverState === "opening" || coverState === "closing"
+      ? coverState
+      : this._localMoving || "arret";
     const moving = (mvt === "opening" || mvt === "closing") && !locked;
-    const realPos = Number(cover.attributes.current_position ?? 0);
-    const targetPos = locked ? realPos : Number(sensor?.attributes?.target_position ?? realPos);
+
+    const targetPos = locked
+      ? realPos
+      : Number(sensor?.attributes?.target_position ?? (this._localTarget !== null ? this._localTarget : realPos));
     const persienne = Number(this._config.persienne_position ?? 15);
 
     const win = this.shadowRoot.getElementById("winBox");
@@ -471,12 +555,18 @@ class SmartShutterCard extends HTMLElement {
     const handle = this.shadowRoot.getElementById("handleBox");
     handle.style.backgroundColor = locked ? "var(--disabled-text-color, rgba(160,160,160,0.45))" : "var(--primary-text-color)";
 
-    const modeVal = modeEntity ? modeEntity.state : (sensor?.attributes?.mode || "");
+    const modeVal = modeEntity ? modeEntity.state : (sensor?.attributes?.mode || this._getLocalMode(targetPos));
     this.shadowRoot.getElementById("modeTxt").textContent = modeVal ? `Mode : ${modeVal}` : "";
 
     const nextBox = this.shadowRoot.getElementById("nextAutoBox");
-    const nextTime = sensor?.attributes?.next_automation_time || "";
-    const nextDir = sensor?.attributes?.next_automation_direction || "";
+    let nextTime = sensor?.attributes?.next_automation_time || "";
+    let nextDir = sensor?.attributes?.next_automation_direction || "";
+    if (!nextTime && !sensor) {
+      const auto = this._computeLocalNextAuto(locked, modeVal, targetPos);
+      nextTime = auto.time;
+      nextDir = auto.dir;
+    }
+
     nextBox.textContent = "";
     if (nextTime) {
       const ico = document.createElement("ha-icon");
@@ -492,6 +582,7 @@ class SmartShutterCard extends HTMLElement {
     }
   }
 }
+
 if (!customElements.get("smart-shutter-card")) {
   customElements.define("smart-shutter-card", SmartShutterCard);
   window.customCards = window.customCards || [];
