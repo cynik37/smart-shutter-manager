@@ -1,0 +1,10 @@
+{
+  "domain": "smart_shutter_manager",
+  "name": "Smart Shutter Manager",
+  "codeowners": ["@cynik"],
+  "config_flow": true,
+  "documentation": "https://github.com",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/issues",
+  "version": "0.0.1"
+}
