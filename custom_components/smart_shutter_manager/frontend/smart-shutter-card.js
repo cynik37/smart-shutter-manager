@@ -492,12 +492,14 @@ class SmartShutterCard extends HTMLElement {
     }
   }
 }
+if (!customElements.get("smart-shutter-card")) {
+  customElements.define("smart-shutter-card", SmartShutterCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "smart-shutter-card",
+    name: "Smart Shutter Card",
+    description: "Carte volet animée avec cran persienne, verrouillage et modes.",
+    preview: true,
+  });
+}
 
-customElements.define("smart-shutter-card", SmartShutterCard);
-window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "smart-shutter-card",
-  name: "Smart Shutter Card",
-  description: "Carte volet animée avec cran persienne, verrouillage et modes.",
-  preview: true,
-});
