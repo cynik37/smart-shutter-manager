@@ -26,7 +26,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class ShutterController:
-    """Gère toute la logique d'un volet (verrou, modes, cran persienne, sync physique)."""
+    """Gère la logique d'un volet (verrou, modes, sync physique)."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
@@ -137,19 +137,7 @@ class ShutterController:
             )
             return
 
-        is_ui_user = bool(event.context.user_id)
         current = self.target_position
-
-        if is_ui_user and service == "set_cover_position":
-            raw_pos = int(sd.get("position", current))
-            if raw_pos in range(1, self.persienne_pos):
-                async def _snap_persienne():
-                    await asyncio.sleep(0.3)
-                    await self.hass.services.async_call(
-                        "cover", "set_cover_position", {"entity_id": self.cover_entity, "position": self.persienne_pos}
-                    )
-                self.hass.async_create_task(_snap_persienne())
-                return
 
         if service == "open_cover":
             new_target = 100
@@ -189,6 +177,13 @@ class ShutterController:
         if new_pos is None or new_pos == old_pos:
             return
 
+        if self.movement != "arret" and int(new_pos) == self.target_position:
+            if self._movement_task and not self._movement_task.done():
+                self._movement_task.cancel()
+            self.movement = "arret"
+            self.notify_listeners()
+            return
+
         now_ts = datetime.now(timezone.utc).timestamp()
         elapsed = int(now_ts - self.last_stop_time)
         if self.movement == "arret" and elapsed not in range(0, 11) and int(new_pos) != self.target_position:
@@ -202,7 +197,7 @@ class ShutterController:
                 self.notify_listeners()
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data.setdefault(DOMAIN, {})
 
     if not hass.data[DOMAIN].get("_frontend_registered"):
@@ -217,66 +212,67 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if not any(r["url"] == url for r in lovelace.resources.async_items()):
                 await lovelace.resources.async_create_item({"res_type": "module", "url": url})
 
+    async def handle_apply_mode(call: ServiceCall) -> None:
+        entities = call.data.get("entity_id", [])
+        if isinstance(entities, str):
+            entities = [entities]
+        mode = call.data["mode"]
+        for ctrl in hass.data[DOMAIN].values():
+            if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
+                await ctrl.async_apply_mode(mode)
+
+    async def handle_stop_or_lock(call: ServiceCall) -> None:
+        entities = call.data.get("entity_id", [])
+        if isinstance(entities, str):
+            entities = [entities]
+        for ctrl in hass.data[DOMAIN].values():
+            if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
+                await ctrl.async_toggle_stop_or_lock()
+
+    async def handle_update_settings(call: ServiceCall) -> None:
+        entities = call.data.get("entity_id", [])
+        if isinstance(entities, str):
+            entities = [entities]
+        for ctrl in hass.data[DOMAIN].values():
+            if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
+                if "persienne_position" in call.data:
+                    ctrl.persienne_pos = int(call.data["persienne_position"])
+                if "travel_time" in call.data:
+                    ctrl.travel_time = float(call.data["travel_time"])
+                    ctrl.factor = ctrl.travel_time / 100.0
+                ctrl.notify_listeners()
+
+    hass.services.async_register(
+        DOMAIN,
+        "apply_mode",
+        handle_apply_mode,
+        schema=vol.Schema({vol.Required("entity_id"): cv.entity_ids, vol.Required("mode"): vol.In(MODES)}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "stop_or_lock",
+        handle_stop_or_lock,
+        schema=vol.Schema({vol.Required("entity_id"): cv.entity_ids}),
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "update_settings",
+        handle_update_settings,
+        schema=vol.Schema({
+            vol.Required("entity_id"): cv.entity_ids,
+            vol.Optional("persienne_position"): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
+            vol.Optional("travel_time"): vol.All(vol.Coerce(float), vol.Range(min=5, max=120)),
+        }),
+    )
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    hass.data.setdefault(DOMAIN, {})
     controller = ShutterController(hass, entry)
     await controller.async_setup()
     hass.data[DOMAIN][entry.entry_id] = controller
-
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
-    if not hass.services.has_service(DOMAIN, "apply_mode"):
-        async def handle_apply_mode(call: ServiceCall) -> None:
-            entities = call.data.get("entity_id", [])
-            if isinstance(entities, str):
-                entities = [entities]
-            mode = call.data["mode"]
-            for ctrl in hass.data[DOMAIN].values():
-                if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
-                    await ctrl.async_apply_mode(mode)
-
-        async def handle_stop_or_lock(call: ServiceCall) -> None:
-            entities = call.data.get("entity_id", [])
-            if isinstance(entities, str):
-                entities = [entities]
-            for ctrl in hass.data[DOMAIN].values():
-                if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
-                    await ctrl.async_toggle_stop_or_lock()
-
-        async def handle_update_settings(call: ServiceCall) -> None:
-            entities = call.data.get("entity_id", [])
-            if isinstance(entities, str):
-                entities = [entities]
-            for ctrl in hass.data[DOMAIN].values():
-                if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
-                    if "persienne_position" in call.data:
-                        ctrl.persienne_pos = int(call.data["persienne_position"])
-                    if "travel_time" in call.data:
-                        ctrl.travel_time = float(call.data["travel_time"])
-                        ctrl.factor = ctrl.travel_time / 100.0
-                    ctrl.notify_listeners()
-
-        hass.services.async_register(
-            DOMAIN,
-            "apply_mode",
-            handle_apply_mode,
-            schema=vol.Schema({vol.Required("entity_id"): cv.entity_ids, vol.Required("mode"): vol.In(MODES)}),
-        )
-        hass.services.async_register(
-            DOMAIN,
-            "stop_or_lock",
-            handle_stop_or_lock,
-            schema=vol.Schema({vol.Required("entity_id"): cv.entity_ids}),
-        )
-        hass.services.async_register(
-            DOMAIN,
-            "update_settings",
-            handle_update_settings,
-            schema=vol.Schema({
-                vol.Required("entity_id"): cv.entity_ids,
-                vol.Optional("persienne_position"): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
-                vol.Optional("travel_time"): vol.All(vol.Coerce(float), vol.Range(min=5, max=120)),
-            }),
-        )
-
     return True
 
 
