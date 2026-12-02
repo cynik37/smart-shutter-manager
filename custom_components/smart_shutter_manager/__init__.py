@@ -1,11 +1,10 @@
 import asyncio
 import logging
 from datetime import datetime, timezone
-import voluptuous as vol
 from pathlib import Path
-from homeassistant.components.http import StaticPathConfig
-from homeassistant.components.lovelace.resources import ResourceStorageCollection
+import voluptuous as vol
 
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, Event, ServiceCall, callback
 from homeassistant.const import EVENT_CALL_SERVICE
@@ -90,7 +89,6 @@ class ShutterController:
             self.notify_listeners()
 
     async def async_apply_mode(self, mode: str) -> None:
-        """Équivalent de cover_extender.apply_mode : respecte le verrou et le mode Manuel."""
         if self.locked or self.mode == "Manuel":
             return
         if mode == "Jour":
@@ -99,7 +97,6 @@ class ShutterController:
             await self.hass.services.async_call("cover", "close_cover", {"entity_id": self.cover_entity})
 
     async def async_toggle_stop_or_lock(self) -> None:
-        """Bouton action unique : Stop si en mouvement, sinon bascule le verrou."""
         if self.movement in ("opening", "closing"):
             await self.hass.services.async_call("cover", "stop_cover", {"entity_id": self.cover_entity})
         else:
@@ -120,7 +117,6 @@ class ShutterController:
                 pass
 
         self._movement_task = self.hass.async_create_task(_finish())
-
     @callback
     def _handle_call_service(self, event: Event) -> None:
         if event.data.get("domain") != "cover":
@@ -183,7 +179,6 @@ class ShutterController:
 
     @callback
     def _handle_cover_state_change(self, event: Event) -> None:
-        """Synchronise les appuis physiques sur les boutons muraux."""
         old_state = event.data.get("old_state")
         new_state = event.data.get("new_state")
         if not new_state:
@@ -209,6 +204,19 @@ class ShutterController:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
+
+    if not hass.data[DOMAIN].get("_frontend_registered"):
+        hass.data[DOMAIN]["_frontend_registered"] = True
+        frontend_path = Path(__file__).parent / "frontend"
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig("/smart_shutter_manager", str(frontend_path), cache_headers=False)]
+        )
+        lovelace = hass.data.get("lovelace")
+        if lovelace and getattr(lovelace, "resources", None):
+            url = "/smart_shutter_manager/smart-shutter-card.js"
+            if not any(r["url"] == url for r in lovelace.resources.async_items()):
+                await lovelace.resources.async_create_item({"res_type": "module", "url": url})
+
     controller = ShutterController(hass, entry)
     await controller.async_setup()
     hass.data[DOMAIN][entry.entry_id] = controller
@@ -222,7 +230,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 entities = [entities]
             mode = call.data["mode"]
             for ctrl in hass.data[DOMAIN].values():
-                if ctrl.cover_entity in entities:
+                if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
                     await ctrl.async_apply_mode(mode)
 
         async def handle_stop_or_lock(call: ServiceCall) -> None:
@@ -230,8 +238,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if isinstance(entities, str):
                 entities = [entities]
             for ctrl in hass.data[DOMAIN].values():
-                if ctrl.cover_entity in entities:
+                if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
                     await ctrl.async_toggle_stop_or_lock()
+
+        async def handle_update_settings(call: ServiceCall) -> None:
+            entities = call.data.get("entity_id", [])
+            if isinstance(entities, str):
+                entities = [entities]
+            for ctrl in hass.data[DOMAIN].values():
+                if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
+                    if "persienne_position" in call.data:
+                        ctrl.persienne_pos = int(call.data["persienne_position"])
+                    if "travel_time" in call.data:
+                        ctrl.travel_time = float(call.data["travel_time"])
+                        ctrl.factor = ctrl.travel_time / 100.0
+                    ctrl.notify_listeners()
 
         hass.services.async_register(
             DOMAIN,
@@ -244,6 +265,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "stop_or_lock",
             handle_stop_or_lock,
             schema=vol.Schema({vol.Required("entity_id"): cv.entity_ids}),
+        )
+        hass.services.async_register(
+            DOMAIN,
+            "update_settings",
+            handle_update_settings,
+            schema=vol.Schema({
+                vol.Required("entity_id"): cv.entity_ids,
+                vol.Optional("persienne_position"): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
+                vol.Optional("travel_time"): vol.All(vol.Coerce(float), vol.Range(min=5, max=120)),
+            }),
         )
 
     return True
