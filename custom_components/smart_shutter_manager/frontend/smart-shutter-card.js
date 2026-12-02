@@ -6,6 +6,15 @@ class SmartShutterCard extends HTMLElement {
     this._dragPercent = 0;
   }
 
+  getGridOptions() {
+    return {
+      columns: 6,
+      min_columns: 4,
+      rows: 6,
+      min_rows: 4,
+    };
+  }
+
   static getConfigForm() {
     return {
       schema: [
@@ -88,7 +97,8 @@ class SmartShutterCard extends HTMLElement {
       <style>
         ha-card {
           position: relative;
-          height: 150px;
+          height: 100%;
+          min-height: 280px;
           border-width: var(--ha-card-border-width, 1px);
           border-style: solid;
           border-color: var(--ha-card-border-color, transparent);
@@ -210,12 +220,23 @@ class SmartShutterCard extends HTMLElement {
           right: 12px;
           display: flex;
           justify-content: space-between;
+          align-items: center;
           font-size: 10.5px;
           font-style: italic;
           font-weight: 500;
           color: var(--secondary-text-color);
           opacity: 0.65;
           pointer-events: none;
+        }
+        .next-auto {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+        }
+        .next-auto ha-icon {
+          --mdc-icon-size: 13px;
+          width: 13px;
+          height: 13px;
         }
       </style>
       <ha-card>
@@ -233,7 +254,7 @@ class SmartShutterCard extends HTMLElement {
         </div>
         <div class="footer">
           <span id="modeTxt"></span>
-          <span id="infoTxt"></span>
+          <span class="next-auto" id="nextAutoBox"></span>
         </div>
       </ha-card>
     `;
@@ -258,7 +279,12 @@ class SmartShutterCard extends HTMLElement {
       const rect = win.getBoundingClientRect();
       const clientY = e.touches ? e.touches[0].clientY : e.clientY;
       const ratio = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
-      this._dragPercent = Math.round((1 - ratio) * 100);
+      const persienne = Number(this._config.persienne_position ?? 15);
+      let rawPercent = Math.round((1 - ratio) * 100);
+      if (rawPercent > 2 && rawPercent < persienne) {
+        rawPercent = persienne;
+      }
+      this._dragPercent = rawPercent;
       this._applyVisualPosition(this._dragPercent, true, false);
     };
 
@@ -278,94 +304,13 @@ class SmartShutterCard extends HTMLElement {
       if (!this._dragging) return;
       this._dragging = false;
       const p = this._dragPercent;
+      const persienne = Number(this._config.persienne_position ?? 15);
       if (p >= 98) {
         this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
-      } else if (p <= 2) {
-        this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
-      } else {
-        this._hass.callService("cover", "set_cover_position", {
-          entity_id: this._config.entity,
-          position: p,
-        });
-      }
-    };
-
-    win.addEventListener("pointerdown", onStart);
-    window.addEventListener("pointermove", onMove, { passive: false });
-    window.addEventListener("pointerup", onEnd);
-  }
-
-  _applyVisualPosition(openPercent, isDragging, isClosedZero) {
-    const persienne = Number(this._config.persienne_position ?? 15);
-    const span = Math.max(100 - persienne, 1);
-    const closedVisual = Math.min(Math.max(((100 - openPercent) / span) * 100, 0), 100);
-
-    const slats = this.shadowRoot.getElementById("slatsBox");
-    const handle = this.shadowRoot.getElementById("handleBox");
-    const travel = Number(this._config.travel_time ?? 18);
-
-    slats.classList.toggle("closed", isClosedZero && !isDragging);
-    slats.style.opacity = isDragging ? "0.35" : isClosedZero ? "0.90" : "0.85";
-    slats.style.transition = isDragging ? "none" : `clip-path ${Math.max(travel * 0.25, 0.4)}s ease-out`;
-    slats.style.clipPath = `inset(0 0 ${100 - closedVisual}% 0)`;
-
-    handle.style.opacity = isDragging ? "0.5" : "1";
-    handle.style.transition = isDragging ? "none" : `top ${Math.max(travel * 0.25, 0.4)}s ease-out, transform ${Math.max(travel * 0.25, 0.4)}s ease-out`;
-    handle.style.top = `${closedVisual}%`;
-    handle.style.transform = `translate(-50%, -${closedVisual}%)`;
-  }
-
-  _updateView() {
-    if (!this._hass || !this._config) return;
-    const { cover, sensor, lockEntity, modeEntity } = this._getRelatedEntities();
-    if (!cover) return;
-
-    const locked = lockEntity ? lockEntity.state === "on" : Boolean(sensor?.attributes?.locked);
-    this._isLocked = locked;
-
-    const mvt = sensor ? sensor.state : "arret";
-    const moving = (mvt === "opening" || mvt === "closing") && !locked;
-    const realPos = Number(cover.attributes.current_position ?? 0);
-    const targetPos = locked ? realPos : Number(sensor?.attributes?.target_position ?? realPos);
-    const persienne = Number(this._config.persienne_position ?? 15);
-
-    const win = this.shadowRoot.getElementById("winBox");
-    win.style.backgroundPosition = `0 ${100 - persienne}%`;
-
-    this.shadowRoot.getElementById("mainIcon").setAttribute("icon", this._config.icon || cover.attributes.icon || "mdi:window-shutter");
-    this.shadowRoot.getElementById("nameTxt").textContent = this._config.name || cover.attributes.friendly_name || this._config.entity;
-
-    const stateEl = this.shadowRoot.getElementById("stateTxt");
-    if (moving) {
-      stateEl.textContent = mvt === "opening" ? "Ouverture..." : "Fermeture...";
-      stateEl.style.color = mvt === "opening" ? "var(--success-color, #4cd964)" : "var(--warning-color, #ff9500)";
+      } else if (p </ha-icon><span>${nextTime}</span>`;
     } else {
-      stateEl.style.color = "var(--primary-text-color)";
-      if (targetPos === 100) stateEl.textContent = "Ouvert";
-      else if (targetPos === 0) stateEl.textContent = "Fermé";
-      else if (targetPos <= persienne + 1) stateEl.textContent = "Persienne";
-      else stateEl.textContent = `${targetPos} %`;
+      nextBox.innerHTML = "";
     }
-
-    const actionIcon = this.shadowRoot.getElementById("actionIcon");
-    const actionBtn = this.shadowRoot.getElementById("actionBtn");
-    if (moving) {
-      actionIcon.setAttribute("icon", "mdi:stop");
-      actionBtn.style.color = "var(--error-color, #ff453a)";
-    } else if (locked) {
-      actionIcon.setAttribute("icon", "mdi:lock");
-      actionBtn.style.color = "var(--warning-color, #ff9500)";
-    } else {
-      actionIcon.setAttribute("icon", "mdi:lock-open-variant");
-      actionBtn.style.color = "var(--secondary-text-color)";
-    }
-
-    const handle = this.shadowRoot.getElementById("handleBox");
-    handle.style.backgroundColor = locked ? "var(--disabled-text-color, rgba(160,160,160,0.45))" : "var(--primary-text-color)";
-
-    const modeVal = modeEntity ? modeEntity.state : sensor?.attributes?.mode;
-    this.shadowRoot.getElementById("modeTxt").textContent = modeVal ? `Mode : ${modeVal}` : "";
-    this.shadowRoot.getElementById("infoTxt").textContent = `Persienne : ${persienne}%`;
 
     if (!this._dragging) {
       this._applyVisualPosition(targetPos, false, targetPos === 0 && !moving);
