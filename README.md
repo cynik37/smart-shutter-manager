@@ -18,7 +18,7 @@ Une intégration complète et prête à l'emploi pour gérer intelligemment vos 
 
 1. Ouvrez **HACS** dans votre instance Home Assistant.
 2. Cliquez sur les **trois points en haut à droite** (`⋮`) > **Dépôts personnalisés**.
-3. Collez l'URL de ce dépôt : `https://github.com`
+3. Collez l'URL de ce dépôt : `https://github.com/cynik/smart-shutter-manager`
 4. Sélectionnez la catégorie **Intégration** et cliquez sur **Ajouter**.
 5. Recherchez **Smart Shutter Manager** dans HACS, cliquez sur **Télécharger**, puis **redémarrez Home Assistant**.
 
