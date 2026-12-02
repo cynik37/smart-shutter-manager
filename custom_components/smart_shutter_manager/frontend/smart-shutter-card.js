@@ -9,9 +9,9 @@ class SmartShutterCard extends HTMLElement {
   getGridOptions() {
     return {
       columns: 6,
-      min_columns: 6,
-      rows: 3,
-      min_rows: 3,
+      min_columns: 4,
+      rows: 2,
+      min_rows: 2,
     };
   }
 
@@ -74,21 +74,21 @@ class SmartShutterCard extends HTMLElement {
 
   _getRelatedEntities() {
     const coverId = this._config.entity;
-    const base = coverId.replace("cover.", "");
+    const base = coverId.replace("cover.", "").replace(/^volet_/, "");
     const states = this._hass.states;
     const registry = this._hass.entities || {};
     const cover = states[coverId];
 
     let sensor = null;
+    let lockEntity = null;
+    let modeEntity = null;
+
     for (const st of Object.values(states)) {
       if (st.entity_id.startsWith("sensor.") && st.attributes?.cover_entity === coverId) {
         sensor = st;
         break;
       }
     }
-
-    let lockEntity = null;
-    let modeEntity = null;
 
     if (sensor && registry[sensor.entity_id]?.device_id) {
       const devId = registry[sensor.entity_id].device_id;
@@ -100,16 +100,20 @@ class SmartShutterCard extends HTMLElement {
       }
     }
 
-    if (!lockEntity) {
-      lockEntity = states[`switch.${base}_verrouillage`] || states[`switch.${base}_lock`];
-    }
-    if (!modeEntity) {
-      modeEntity = states[`select.${base}_mode`] || states[`select.mode_${base}`];
+    if (!lockEntity || !modeEntity) {
+      for (const [entId, meta] of Object.entries(registry)) {
+        if (meta.platform === "smart_shutter_manager" && entId.includes(base)) {
+          const st = states[entId];
+          if (!st) continue;
+          if (!sensor && entId.startsWith("sensor.")) sensor = st;
+          if (!lockEntity && entId.startsWith("switch.")) lockEntity = st;
+          if (!modeEntity && entId.startsWith("select.")) modeEntity = st;
+        }
+      }
     }
 
     return { cover, sensor, lockEntity, modeEntity };
   }
-
 
   _render() {
     const root = this.shadowRoot;
@@ -333,7 +337,15 @@ class SmartShutterCard extends HTMLElement {
     });
 
     actionBtn.addEventListener("click", () => {
-      this._hass.callService("smart_shutter_manager", "stop_or_lock", { entity_id: this._config.entity });
+      const { sensor, lockEntity } = this._getRelatedEntities();
+      const mvt = sensor ? sensor.state : "arret";
+      if (mvt === "opening" || mvt === "closing") {
+        this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity });
+      } else if (lockEntity) {
+        this._hass.callService("switch", "toggle", { entity_id: lockEntity.entity_id });
+      } else {
+        this._hass.callService("smart_shutter_manager", "stop_or_lock", { entity_id: this._config.entity });
+      }
     });
 
     const updateDragFromEvent = (e) => {
@@ -410,7 +422,6 @@ class SmartShutterCard extends HTMLElement {
     if (!cover) return;
 
     const locked = lockEntity ? lockEntity.state === "on" : Boolean(sensor?.attributes?.locked);
-    const modeVal = modeEntity ? modeEntity.state : (sensor?.attributes?.mode || "");
     this._isLocked = locked;
 
     const mvt = sensor ? sensor.state : "arret";
@@ -422,7 +433,11 @@ class SmartShutterCard extends HTMLElement {
     const win = this.shadowRoot.getElementById("winBox");
     win.style.backgroundPosition = `0 ${100 - persienne}%`;
 
-    this.shadowRoot.getElementById("mainIcon").setAttribute("icon", this._config.icon || cover.attributes.icon || "mdi:window-shutter");
+    const mainIconEl = this.shadowRoot.getElementById("mainIcon");
+    const iconName = this._config.icon || cover.attributes.icon || "mdi:window-shutter";
+    mainIconEl.icon = iconName;
+    mainIconEl.setAttribute("icon", iconName);
+
     this.shadowRoot.getElementById("nameTxt").textContent = this._config.name || cover.attributes.friendly_name || this._config.entity;
 
     const stateEl = this.shadowRoot.getElementById("stateTxt");
@@ -440,12 +455,15 @@ class SmartShutterCard extends HTMLElement {
     const actionIcon = this.shadowRoot.getElementById("actionIcon");
     const actionBtn = this.shadowRoot.getElementById("actionBtn");
     if (moving) {
+      actionIcon.icon = "mdi:stop";
       actionIcon.setAttribute("icon", "mdi:stop");
       actionBtn.style.color = "var(--error-color, #ff453a)";
     } else if (locked) {
+      actionIcon.icon = "mdi:lock";
       actionIcon.setAttribute("icon", "mdi:lock");
       actionBtn.style.color = "var(--warning-color, #ff9500)";
     } else {
+      actionIcon.icon = "mdi:lock-open-variant";
       actionIcon.setAttribute("icon", "mdi:lock-open-variant");
       actionBtn.style.color = "var(--secondary-text-color)";
     }
@@ -453,6 +471,7 @@ class SmartShutterCard extends HTMLElement {
     const handle = this.shadowRoot.getElementById("handleBox");
     handle.style.backgroundColor = locked ? "var(--disabled-text-color, rgba(160,160,160,0.45))" : "var(--primary-text-color)";
 
+    const modeVal = modeEntity ? modeEntity.state : (sensor?.attributes?.mode || "");
     this.shadowRoot.getElementById("modeTxt").textContent = modeVal ? `Mode : ${modeVal}` : "";
 
     const nextBox = this.shadowRoot.getElementById("nextAutoBox");
@@ -461,7 +480,8 @@ class SmartShutterCard extends HTMLElement {
     nextBox.textContent = "";
     if (nextTime) {
       const ico = document.createElement("ha-icon");
-      ico.setAttribute("icon", nextDir === "up" ? "mdi:arrow-up" : "mdi:arrow-down");
+      ico.icon = nextDir === "up" ? "mdi:arrow-up" : "mdi:arrow-down";
+      ico.setAttribute("icon", ico.icon);
       const sp = document.createElement("span");
       sp.textContent = nextTime;
       nextBox.append(ico, sp);
