@@ -5,7 +5,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, Event, ServiceCall, callback
-from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
+from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_state_change_event
 
@@ -132,7 +132,6 @@ class ShutterController:
         if self.cover_entity not in entities:
             return
 
-        # Sécurité : bloquer tout mouvement si verrouillé (sauf stop_cover)
         if self.locked and service != "stop_cover":
             self.hass.async_create_task(
                 self.hass.services.async_call("cover", "stop_cover", {"entity_id": self.cover_entity})
@@ -142,11 +141,39 @@ class ShutterController:
         is_ui_user = bool(event.context.user_id)
         current = self.target_position
 
-        # Cran persienne sur glissement manuel entre 1% et (persienne - 1)%
         if is_ui_user and service == "set_cover_position":
             raw_pos = int(sd.get("position", current))
-            if 0  0:
-            direction = "opening" if new_target > current else "closing"
+            if raw_pos in range(1, self.persienne_pos):
+                async def _snap_persienne():
+                    await asyncio.sleep(0.3)
+                    await self.hass.services.async_call(
+                        "cover", "set_cover_position", {"entity_id": self.cover_entity, "position": self.persienne_pos}
+                    )
+                self.hass.async_create_task(_snap_persienne())
+                return
+
+        if service == "open_cover":
+            new_target = 100
+        elif service == "close_cover":
+            new_target = 0
+        elif service == "set_cover_position":
+            new_target = int(sd.get("position", current))
+        elif service == "stop_cover":
+            self.last_stop_time = datetime.now(timezone.utc).timestamp()
+            if self._movement_task and not self._movement_task.done():
+                self._movement_task.cancel()
+            self.movement = "arret"
+            self.notify_listeners()
+            return
+        else:
+            return
+
+        self.target_position = new_target
+        self.mode = "Nuit" if new_target == 0 else ("Jour" if new_target == 100 else "Manuel")
+
+        diff = abs(new_target - current)
+        if diff != 0:
+            direction = "opening" if new_target in range(current + 1, 101) else "closing"
             self._start_movement_timer(direction, diff * self.factor)
         else:
             self.notify_listeners()
@@ -165,12 +192,13 @@ class ShutterController:
             return
 
         now_ts = datetime.now(timezone.utc).timestamp()
-        if self.movement == "arret" and (now_ts - self.last_stop_time) > 10 and int(new_pos) != self.target_position:
+        elapsed = int(now_ts - self.last_stop_time)
+        if self.movement == "arret" and elapsed not in range(0, 11) and int(new_pos) != self.target_position:
             prev = int(old_pos) if old_pos is not None else self.target_position
             self.target_position = int(new_pos)
             self.mode = "Nuit" if self.target_position == 0 else ("Jour" if self.target_position == 100 else "Manuel")
             if self.target_position not in (0, 100):
-                direction = "opening" if self.target_position > prev else "closing"
+                direction = "opening" if self.target_position in range(prev + 1, 101) else "closing"
                 self._start_movement_timer(direction, self.travel_time)
             else:
                 self.notify_listeners()
@@ -219,47 +247,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    controller: ShutterController = hass.data[DOMAIN].pop(entry.entry_id)await controller.async_unload()
-return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
----
-### 2. `custom_components/smart_shutter_manager/switch.py`
-```python
-from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from .const import DOMAIN
-from . import ShutterController
-
-
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
-    controller: ShutterController = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([ShutterLockSwitch(controller)])
-
-
-class ShutterLockSwitch(SwitchEntity):
-    _attr_has_entity_name = True
-    _attr_name = "Verrouillage"
-    _attr_icon = "mdi:lock"
-
-    def __init__(self, controller: ShutterController) -> None:
-        self._controller = controller
-        self._attr_unique_id = f"{controller.entry.entry_id}_lock"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, controller.entry.entry_id)},
-            "name": controller.entry.title,
-            "manufacturer": "Smart Shutter Manager",
-        }
-
-    async def async_added_to_hass(self) -> None:
-        self._controller.register_listener(self.async_write_ha_state)
-
-    @property
-    def is_on(self) -> bool:
-        return self._controller.locked
-
-    async def async_turn_on(self, **kwargs) -> None:
-        self._controller.set_locked(True)
-
-    async def async_turn_off(self, **kwargs) -> None:
-        self._controller.set_locked(False)
+    controller: ShutterController = hass.data[DOMAIN].pop(entry.entry_id)
+    await controller.async_unload()
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
