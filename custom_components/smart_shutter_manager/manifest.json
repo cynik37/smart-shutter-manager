@@ -3,8 +3,8 @@
   "name": "Smart Shutter Manager",
   "codeowners": ["@cynik"],
   "config_flow": true,
-  "documentation": "https://github.com/cynik/smart-shutter-manager",
+  "documentation": "https://github.com/cynik37/smart-shutter-manager",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/cynik/smart-shutter-manager/issues",
+  "issue_tracker": "https://github.com/cynik37/smart-shutter-manager/issues",
   "version": "0.0.1"
 }
