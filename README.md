@@ -2,8 +2,8 @@
 
 Une carte Lovelace moderne, fluide et 100 % autonome pour piloter vos volets roulants dans **Home Assistant** — sans aucune intégration ou dépendance externe à configurer.
 
-![Aperçu animé de Smart Shutter Card](preview.gif)
-
+![Aperçu animé de Smart Shutter Card](https://github.com/cynik37/smart-shutter-manager/blob/main/demo-smart-shutter-manager.gif)
+![screen Smart Shutter Card](https://github.com/cynik37/smart-shutter-manager/blob/main/screen-smart-shutter-manager.png)
 ---
 
 ## ✨ Fonctionnalités
