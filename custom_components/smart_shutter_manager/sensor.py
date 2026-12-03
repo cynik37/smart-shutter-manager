@@ -32,7 +32,7 @@ class ShutterStateSensor(SensorEntity):
 
     def _compute_next_automation(self) -> tuple[str, str]:
         """Retourne (heure_HH_MM, direction_up_ou_down) ou ('', '') si rien n'est prévu."""
-        if self._controller.locked or self._controller.mode == "Manuel":
+        if self._controller.locked:
             return ("", "")
 
         sun = self.hass.states.get("sun.sun")
