@@ -355,7 +355,7 @@ class SmartShutterCard extends HTMLElement {
     };
 
 
-    const locked = lockEntity ? lockEntity.state === "on" : this._getLocalLocked();
+    const locked = this._getLocalLocked();
     this._isLocked = locked;
     const coverState = cover.state;
     const realPos = Number(cover.attributes.current_position ?? (coverState === "open" ? 100 : 0));
