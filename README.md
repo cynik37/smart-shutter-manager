@@ -30,7 +30,7 @@ Une carte Lovelace moderne, fluide et 100 % autonome pour piloter vos volets rou
 2. Cliquez sur les **trois points (`⋮`)** en haut à droite > **Dépôts personnalisés**.
 3. Ajoutez l'URL du dépôt :
    ```text
-   https://github.com
+   https://github.com/cynik37/smart-shutter-manager
    ```
 4. Sélectionnez la catégorie **Interface utilisateur** (*Dashboard / Lovelace*) et cliquez sur **Ajouter**.
 5. Recherchez **Smart Shutter Card** dans HACS et cliquez sur **Télécharger**.
