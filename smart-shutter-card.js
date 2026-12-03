@@ -325,17 +325,15 @@ class SmartShutterCard extends HTMLElement {
   }
 
   _updateView() {
+    if (!this._hass || !this._config) return;
     const isDemo = this._config.entity === "cover.demo_shutter";
     const cardEl = this.shadowRoot.querySelector("ha-card");
     if (cardEl) cardEl.classList.toggle("demo", isDemo);
 
-    if (!this._hass || !this._config) return;
-    const isDemo = this._config.entity === "cover.demo_shutter";
     const cover = (!isDemo && this._hass.states[this._config.entity]) || {
       state: "open",
-      attributes: { current_position: 45, friendly_name: "Volet demo", icon: "mdi:coffee" },
+      attributes: { current_position: 45, friendly_name: "Salon", icon: "mdi:sofa" },
     };
-
 
     const locked = this._getLocalLocked();
     this._isLocked = locked;
