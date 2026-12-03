@@ -1,61 +1,70 @@
-# 🪟 Smart Shutter Manager pour Home Assistant
+# 🪟 Smart Shutter Card
 
-Une intégration complète et prête à l'emploi pour gérer intelligemment vos volets roulants dans Home Assistant : verrouillage de sécurité, modes **Jour / Nuit / Manuel**, cran tactile **Persienne / Aération** et synchronisation automatique avec les commandes physiques murales (Somfy, RTS, IO, Zigbee, Z-Wave, etc.).
+Une carte Lovelace moderne, fluide et 100 % autonome pour piloter vos volets roulants dans **Home Assistant** — sans aucune intégration ou dépendance externe à configurer.
+
+[![hacs_badge](https://shields.io)](https://github.com)
 
 ---
 
-## ✨ Fonctionnalités principales
+## ✨ Fonctionnalités
 
-* **🔒 Verrouillage de sécurité (`switch.<volet>_verrouillage`)** : bloque instantanément tout ordre d'ouverture ou de fermeture (automatisations, interface ou assistant vocal) lorsque le cadenas est activé.
-* **🧭 Gestion intelligente des modes (`select.<volet>_mode`)** : bascule automatiquement entre **Jour**, **Nuit** et **Manuel** selon l'action effectuée (interface, automatisation ou interrupteur mural physique).
-* **🌤️ Cran Persienne / Aération configurable** : lors d'un glissement manuel entre `1 %` et le seuil configuré (par défaut `15 %`), le volet s'arrête automatiquement en position persienne ajourée. Un glissement tout en bas (`0 %`) ou une automatisation ferme le volet complètement.
-* **⚡ Synchronisation des boutons physiques** : détecte les mouvements déclenchés depuis les télécommandes ou interrupteurs muraux pour maintenir l'état et la position cible parfaitement à jour.
-* **🛑 Action intelligente `stop_or_lock`** : arrête immédiatement le volet s'il est en mouvement, ou verrouille/déverrouille le cadenas s'il est à l'arrêt.
+* **Zéro configuration serveur** : s'installe directement comme une carte Lovelace via HACS et s'ajoute depuis l'éditeur visuel de votre tableau de bord.
+* **Animation proportionnelle en temps réel** : le tablier descend et remonte selon la durée réelle de course configurée pour chaque volet (`travel_time`), avec gestion de la latence moteur.
+* **Cran Persienne / Aération intelligent** :
+  * Repère visuel discret en pointillés sur la fenêtre.
+  * Glissez n'importe où entre le repère et `99 %` de fermeture pour forcer automatiquement la position **Persienne** (lames ajourées en bas de fenêtre).
+  * Glissez jusqu'au tout en bas (`0 %`) ou cliquez sur l'icône du volet pour une fermeture complète (lames serrées).
+* **Arrêt d'urgence & Verrouillage (Cadenas)** :
+  * Pendant un mouvement, le bouton d'action devient un bouton **Stop** rouge qui fige instantanément le volet sur place.
+  * À l'arrêt, le **cadenas** verrouille le volet contre toute manipulation accidentelle sur la carte.
+* **Suivi des modes & automatisations** :
+  * Affiche en bas à gauche le mode actif (**Jour**, **Nuit** ou **Manuel**).
+  * Affiche en bas à droite l'heure et le sens (`↑` / `↓`) de la prochaine ouverture ou fermeture solaire prévue.
+* **Adaptation native au thème Home Assistant** : épouse automatiquement les couleurs, bordures et transparences de votre thème clair ou sombre, avec un format natif **6 colonnes × 3 lignes**.
 
 ---
 
 ## 📦 Installation via HACS
 
-1. Ouvrez **HACS** dans votre instance Home Assistant.
-2. Cliquez sur les **trois points en haut à droite** (`⋮`) > **Dépôts personnalisés**.
-3. Collez l'URL de ce dépôt : `https://github.com/cynik37/smart-shutter-manager`
-4. Sélectionnez la catégorie **Intégration** et cliquez sur **Ajouter**.
-5. Recherchez **Smart Shutter Manager** dans HACS, cliquez sur **Télécharger**, puis **redémarrez Home Assistant**.
+1. Ouvrez **HACS** dans Home Assistant.
+2. Cliquez sur les **trois points (`⋮`)** en haut à droite > **Dépôts personnalisés**.
+3. Ajoutez l'URL du dépôt :
+   ```text
+   https://github.com
+   ```
+4. Sélectionnez la catégorie **Interface utilisateur** (*Dashboard / Lovelace*) et cliquez sur **Ajouter**.
+5. Recherchez **Smart Shutter Card** dans HACS et cliquez sur **Télécharger**.
+6. Rechargez votre navigateur (`Ctrl + F5`).
 
 ---
 
 ## ⚙️ Configuration
 
-1. Allez dans **Paramètres** > **Appareils et services**.
-2. Cliquez sur **+ Ajouter une intégration** en bas à droite.
-3. Recherchez **Smart Shutter Manager**.
-4. Sélectionnez :
-   * **Volet** : votre entité `cover.*` existante.
-   * **Temps de course complet** : la durée en secondes pour une ouverture/fermeture complète (ex. `18 s`).
-   * **Position Persienne / Aération** : le seuil d'arrêt ajouré (par défaut `15 %`).
-5. Répétez l'opération pour chacun de vos volets.
+La carte dispose d'un **éditeur visuel complet** : cliquez sur **+ Ajouter une carte** dans votre tableau de bord et choisissez **Smart Shutter Card**.
+
+### Exemple en YAML
+
+```yaml
+type: custom:smart-shutter-card
+entity: cover.volet_salon
+name: Salon
+icon: mdi:sofa
+persienne_position: 15
+travel_time: 18
+```
+
+### Options disponibles
+
+| Option | Type | Défaut | Description |
+| :--- | :--- | :--- | :--- |
+| `entity` | `string` | *(Requis)* | Identifiant de l'entité volet (`cover.*`). |
+| `name` | `string` | Nom de l'entité | Nom affiché en haut de la carte. |
+| `icon` | `string` | `mdi:window-shutter` | Icône affichée en haut à gauche (clic = fermeture complète). |
+| `persienne_position` | `number` | `15` | Pourcentage d'ouverture (`1` à `50 %`) correspondant au cran Persienne. |
+| `travel_time` | `number` | `18` | Temps complet en secondes (`5` à `120 s`) pour passer de `100 %` à `0 %`. |
 
 ---
 
-## 🛠️ Services disponibles
+## 👤 Auteur
 
-### `smart_shutter_manager.apply_mode`
-Applique un mode (`Jour` ou `Nuit`) à un ou plusieurs volets **uniquement s'ils ne sont pas verrouillés ni en mode `Manuel`**. Idéal pour vos automatisations au lever et au coucher du soleil :
-
-```yaml
-action: smart_shutter_manager.apply_mode
-data:
-  entity_id:
-    - cover.volet_salon
-    - cover.volet_cuisine
-  mode: Jour
-```
-
-### `smart_shutter_manager.stop_or_lock`
-Arrête le volet s'il est en cours de mouvement, ou active/désactive son verrouillage s'il est à l'arrêt :
-
-```yaml
-action: smart_shutter_manager.stop_or_lock
-data:
-  entity_id: cover.volet_salon
-```
+Développé par **[@cynik37](https://github.com)**.
