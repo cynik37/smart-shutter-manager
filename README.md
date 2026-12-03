@@ -2,7 +2,7 @@
 
 Une carte Lovelace moderne, fluide et 100 % autonome pour piloter vos volets roulants dans **Home Assistant** — sans aucune intégration ou dépendance externe à configurer.
 
-[![hacs_badge](https://shields.io)](https://github.com)
+![Aperçu animé de Smart Shutter Card](preview.gif)
 
 ---
 
