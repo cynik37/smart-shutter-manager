@@ -12,14 +12,14 @@ Une carte Lovelace moderne, fluide et 100 % autonome pour piloter vos volets rou
 * **Animation proportionnelle en temps réel** : le tablier descend et remonte selon la durée réelle de course configurée pour chaque volet (`travel_time`), avec gestion de la latence moteur.
 * **Cran Persienne / Aération intelligent** :
   * Repère visuel discret en pointillés sur la fenêtre.
-  * Glissez n'importe où entre le repère et `99 %` de fermeture pour forcer automatiquement la position **Persienne** (lames ajourées en bas de fenêtre).
-  * Glissez jusqu'au tout en bas (`0 %`) ou cliquez sur l'icône du volet pour une fermeture complète (lames serrées).
+  * Glissez n'importe sous le repère pour forcer automatiquement la position **Persienne** (lames ajourées en bas de fenêtre).
+  * Glissez jusqu'au tout en bas ou cliquez sur l'icône du volet pour une fermeture complète (lames serrées).
 * **Arrêt d'urgence & Verrouillage (Cadenas)** :
   * Pendant un mouvement, le bouton d'action devient un bouton **Stop** rouge qui fige instantanément le volet sur place.
-  * À l'arrêt, le **cadenas** verrouille le volet contre toute manipulation accidentelle sur la carte.
+  * À l'arrêt, le **cadenas** verrouille le volet contre toute manipulation accidentelle sur la carte et interdit l'ouverture du volet par une automatisation.
 * **Suivi des modes & automatisations** :
   * Affiche en bas à gauche le mode actif (**Jour**, **Nuit** ou **Manuel**).
-  * Affiche en bas à droite l'heure et le sens (`↑` / `↓`) de la prochaine ouverture ou fermeture solaire prévue.
+  * Affiche en bas à droite l'heure et le sens (`↑` / `↓`) de la prochaine ouverture ou fermeture automatique prévue.
 * **Adaptation native au thème Home Assistant** : épouse automatiquement les couleurs, bordures et transparences de votre thème clair ou sombre, avec un format natif **6 colonnes × 3 lignes**.
 
 ---
@@ -60,8 +60,8 @@ travel_time: 18
 | `entity` | `string` | *(Requis)* | Identifiant de l'entité volet (`cover.*`). |
 | `name` | `string` | Nom de l'entité | Nom affiché en haut de la carte. |
 | `icon` | `string` | `mdi:window-shutter` | Icône affichée en haut à gauche (clic = fermeture complète). |
-| `persienne_position` | `number` | `15` | Pourcentage d'ouverture (`1` à `50 %`) correspondant au cran Persienne. |
-| `travel_time` | `number` | `18` | Temps complet en secondes (`5` à `120 s`) pour passer de `100 %` à `0 %`. |
+| `persienne_position` | `number` | `15` | Pourcentage d'ouverture (`1` à `xx %`) correspondant au cran Persienne. |
+| `travel_time` | `number` | `18` | Temps complet en secondes (`5` à `120 s`) que le volet met pour ce fermer IRL. |
 
 ---
 
