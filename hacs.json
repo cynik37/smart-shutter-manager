@@ -1,5 +1,5 @@
 {
-  "name": "Smart Shutter Manager",
-  "render_readme": true,
-  "homeassistant": "2024.6.0"
+  "name": "Smart Shutter Card",
+  "filename": "smart-shutter-card.js",
+  "render_readme": true
 }
