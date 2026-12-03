@@ -83,31 +83,6 @@ class SmartShutterCard extends HTMLElement {
   _getLocalMode(pos) { return localStorage.getItem(this._storageKey("mode")) || (pos === 0 ? "Nuit" : pos === 100 ? "Jour" : "Manuel"); }
   _setLocalMode(mode) { localStorage.setItem(this._storageKey("mode"), mode); }
 
-  _getRelatedEntities() {
-    const coverId = this._config.entity;
-    const states = this._hass.states;
-    const registry = this._hass.entities || {};
-    const cover = states[coverId];
-    let sensor = null, lockEntity = null, modeEntity = null;
-
-    for (const [entId, meta] of Object.entries(registry)) {
-      if (meta.platform === "smart_shutter_manager") {
-        const st = states[entId];
-        if (st && st.attributes?.cover_entity === coverId) {
-          sensor = st;
-          const devId = meta.device_id;
-          for (const [eId, m] of Object.entries(registry)) {
-            if (m.device_id === devId) {
-              if (eId.startsWith("switch.")) lockEntity = states[eId];
-              if (eId.startsWith("select.")) modeEntity = states[eId];
-            }
-          }
-          break;
-        }
-      }
-    }
-    return { cover, sensor, lockEntity, modeEntity };
-  }
     _render() {
     const root = this.shadowRoot;
     root.textContent = "";
@@ -354,7 +329,6 @@ class SmartShutterCard extends HTMLElement {
       attributes: { current_position: 15, friendly_name: "Salon", icon: "mdi:sofa" },
     };
 
-
     const locked = this._getLocalLocked();
     this._isLocked = locked;
     const coverState = cover.state;
@@ -364,20 +338,25 @@ class SmartShutterCard extends HTMLElement {
       this._currentAnimPos = realPos;
     }
 
+    const physicalSig = `${coverState}_${realPos}`;
     if (this._settledTarget === undefined) {
       this._settledTarget = realPos;
-      this._lastRealPos = realPos;
-    } else if (realPos !== this._lastRealPos) {
-      this._lastRealPos = realPos;
-      if (!this._localMoving && Math.abs(realPos - this._settledTarget) !== 0) {
-        const prevSettled = this._settledTarget;
-        this._settledTarget = realPos;
-        const newPhysicalMode = realPos === 0 ? "Nuit" : realPos === 100 ? "Jour" : "Manuel";
-        this._setLocalMode(newPhysicalMode);
-        this._animateTo(prevSettled, realPos, 0.4, realPos === 0);
+      this._lastPhysicalSig = physicalSig;
+    } else if (physicalSig !== this._lastPhysicalSig) {
+      this._lastPhysicalSig = physicalSig;
+      if (!this._localMoving && (coverState === "open" || coverState === "closed")) {
+        const effectivePos = cover.attributes.current_position !== undefined
+          ? Number(cover.attributes.current_position)
+          : (coverState === "open" ? 100 : 0);
+        if (Math.abs(effectivePos - this._settledTarget) !== 0) {
+          const prevSettled = this._settledTarget;
+          this._settledTarget = effectivePos;
+          const newPhysicalMode = effectivePos === 0 ? "Nuit" : effectivePos === 100 ? "Jour" : "Manuel";
+          this._setLocalMode(newPhysicalMode);
+          this._animateTo(prevSettled, effectivePos, 0.4, effectivePos === 0);
+        }
       }
     }
-
 
     if (this._localMoving && this._localTarget !== null && realPos === this._localTarget) {
       this._localMoving = null;
@@ -397,12 +376,7 @@ class SmartShutterCard extends HTMLElement {
 
     const targetPos = locked ? realPos : Number(this._localTarget !== null ? this._localTarget : inferredTarget);
     const persienne = Number(this._config.persienne_position ?? 15);
-    const sensorTravel = sensor?.attributes?.travel_time;
-    const travel = Number(
-      this._config.travel_time && this._config.travel_time !== 18
-        ? this._config.travel_time
-        : sensorTravel ?? this._config.travel_time ?? 18
-    );
+    const travel = Number(this._config.travel_time ?? 18);
 
     this.shadowRoot.getElementById("winBox").style.backgroundPosition = `0 ${100 - persienne}%`;
     const mainIconEl = this.shadowRoot.getElementById("mainIcon");
@@ -428,7 +402,7 @@ class SmartShutterCard extends HTMLElement {
     else { actionIcon.icon = "mdi:lock-open-variant"; actionIcon.setAttribute("icon", "mdi:lock-open-variant"); actionBtn.style.color = "var(--secondary-text-color)"; }
 
     this.shadowRoot.getElementById("handleBox").style.backgroundColor = locked ? "var(--disabled-text-color, rgba(160,160,160,0.45))" : "var(--primary-text-color)";
-    const modeVal = modeEntity ? modeEntity.state : this._getLocalMode(targetPos);
+    const modeVal = this._getLocalMode(targetPos);
     this.shadowRoot.getElementById("modeTxt").textContent = modeVal ? `Mode : ${modeVal}` : "";
 
     const nextBox = this.shadowRoot.getElementById("nextAutoBox");
