@@ -199,6 +199,7 @@ class ShutterController:
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data.setdefault(DOMAIN, {})
+    hass.data[DOMAIN].setdefault("locked_covers", set())
 
     if not hass.data[DOMAIN].get("_frontend_registered"):
         hass.data[DOMAIN]["_frontend_registered"] = True
@@ -212,22 +213,68 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             if not any(r["url"] == url for r in lovelace.resources.async_items()):
                 await lovelace.resources.async_create_item({"res_type": "module", "url": url})
 
+    @callback
+    def _global_cover_guard(event: Event) -> None:
+        if event.data.get("domain") != "cover":
+            return
+        service = event.data.get("service")
+        if service == "stop_cover":
+            return
+        sd = event.data.get("service_data", {})
+        target = event.data.get("target", {})
+        entities = sd.get("entity_id") or target.get("entity_id") or []
+        if isinstance(entities, str):
+            entities = [entities]
+
+        locked_set: set[str] = hass.data[DOMAIN]["locked_covers"]
+        blocked = [e for e in entities if e in locked_set]
+        if blocked:
+            _LOGGER.info("Smart Shutter Manager : commande %s bloquée sur %s (verrouillé)", service, blocked)
+            hass.async_create_task(
+                hass.services.async_call("cover", "stop_cover", {"entity_id": blocked})
+            )
+
+    if not hass.data[DOMAIN].get("_guard_registered"):
+        hass.data[DOMAIN]["_guard_registered"] = True
+        hass.bus.async_listen(EVENT_CALL_SERVICE, _global_cover_guard)
+
+    async def handle_set_lock(call: ServiceCall) -> None:
+        entities = call.data.get("entity_id", [])
+        if isinstance(entities, str):
+            entities = [entities]
+        locked = bool(call.data["locked"])
+        locked_set: set[str] = hass.data[DOMAIN]["locked_covers"]
+        for ent in entities:
+            if locked:
+                locked_set.add(ent)
+            else:
+                locked_set.discard(ent)
+        for ctrl in hass.data[DOMAIN].values():
+            if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
+                ctrl.set_locked(locked)
+        if locked and entities:
+            await hass.services.async_call("cover", "stop_cover", {"entity_id": entities})
+        hass.bus.async_fire(f"{DOMAIN}_lock_changed", {"entity_id": entities, "locked": locked})
+
     async def handle_apply_mode(call: ServiceCall) -> None:
         entities = call.data.get("entity_id", [])
         if isinstance(entities, str):
             entities = [entities]
+        locked_set: set[str] = hass.data[DOMAIN]["locked_covers"]
+        allowed = [e for e in entities if e not in locked_set]
         mode = call.data["mode"]
         for ctrl in hass.data[DOMAIN].values():
-            if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
+            if isinstance(ctrl, ShutterController) and ctrl.cover_entity in allowed:
                 await ctrl.async_apply_mode(mode)
 
     async def handle_stop_or_lock(call: ServiceCall) -> None:
         entities = call.data.get("entity_id", [])
         if isinstance(entities, str):
             entities = [entities]
-        for ctrl in hass.data[DOMAIN].values():
-            if isinstance(ctrl, ShutterController) and ctrl.cover_entity in entities:
-                await ctrl.async_toggle_stop_or_lock()
+        locked_set: set[str] = hass.data[DOMAIN]["locked_covers"]
+        for ent in entities:
+            is_locked = ent in locked_set
+            await handle_set_lock(ServiceCall(hass, DOMAIN, "set_lock", {"entity_id": [ent], "locked": not is_locked}))
 
     async def handle_update_settings(call: ServiceCall) -> None:
         entities = call.data.get("entity_id", [])
@@ -242,6 +289,12 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     ctrl.factor = ctrl.travel_time / 100.0
                 ctrl.notify_listeners()
 
+    hass.services.async_register(
+        DOMAIN,
+        "set_lock",
+        handle_set_lock,
+        schema=vol.Schema({vol.Required("entity_id"): cv.entity_ids, vol.Required("locked"): cv.boolean}),
+    )
     hass.services.async_register(
         DOMAIN,
         "apply_mode",
@@ -265,7 +318,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         }),
     )
     return True
-
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
