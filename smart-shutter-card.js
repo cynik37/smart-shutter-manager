@@ -25,9 +25,17 @@ class SmartShutterCard extends HTMLElement {
     };
   }
 
-  static getStubConfig() {
-    return { entity: "", name: "Volet", icon: "mdi:window-shutter", persienne_position: 15, travel_time: 18 };
+  static getStubConfig(hass) {
+    const covers = hass ? Object.keys(hass.states).filter((id) => id.startsWith("cover.")) : [];
+    return {
+      entity: covers[0] || "cover.demo_shutter",
+      name: "Salon",
+      icon: "mdi:sofa",
+      persienne_position: 15,
+      travel_time: 18,
+    };
   }
+
 
   setConfig(config) {
     if (!config.entity) throw new Error("Veuillez sélectionner une entité volet (cover).");
@@ -341,8 +349,11 @@ class SmartShutterCard extends HTMLElement {
 
   _updateView() {
     if (!this._hass || !this._config) return;
-    const { cover, sensor, lockEntity, modeEntity } = this._getRelatedEntities();
-    if (!cover) return;
+    const cover = this._hass.states[this._config.entity] || {
+      state: "open",
+      attributes: { current_position: 15, friendly_name: "Salon", icon: "mdi:sofa" },
+    };
+
 
     const locked = lockEntity ? lockEntity.state === "on" : this._getLocalLocked();
     this._isLocked = locked;
