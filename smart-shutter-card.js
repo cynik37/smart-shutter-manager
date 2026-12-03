@@ -25,10 +25,9 @@ class SmartShutterCard extends HTMLElement {
     };
   }
 
-  static getStubConfig(hass) {
-    const covers = hass ? Object.keys(hass.states).filter((id) => id.startsWith("cover.")) : [];
+  static getStubConfig() {
     return {
-      entity: covers[0] || "cover.demo_shutter",
+      entity: "cover.demo_shutter",
       name: "Salon",
       icon: "mdi:sofa",
       persienne_position: 15,
@@ -90,7 +89,7 @@ class SmartShutterCard extends HTMLElement {
     style.textContent = `
       :host { display: block; height: 100%; }
       ha-card {
-        position: relative; height: 100%; min-height: 0; box-sizing: border-box;
+        position: relative; height: 100%; min-height: 168px; box-sizing: border-box;
         border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, transparent);
         border-radius: var(--ha-card-border-radius, 12px);
         box-shadow: var(--ha-card-box-shadow, none);
@@ -324,10 +323,12 @@ class SmartShutterCard extends HTMLElement {
 
   _updateView() {
     if (!this._hass || !this._config) return;
-    const cover = this._hass.states[this._config.entity] || {
+    const isDemo = this._config.entity === "cover.demo_shutter";
+    const cover = (!isDemo && this._hass.states[this._config.entity]) || {
       state: "open",
-      attributes: { current_position: 15, friendly_name: "Salon", icon: "mdi:sofa" },
+      attributes: { current_position: 45, friendly_name: "Salon", icon: "mdi:sofa" },
     };
+
 
     const locked = this._getLocalLocked();
     this._isLocked = locked;
