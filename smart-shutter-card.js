@@ -122,8 +122,15 @@ class SmartShutterCard extends HTMLElement {
       .action-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer; --mdc-icon-size: 16px; color: var(--secondary-text-color); }
       .window {
         position: absolute; inset: 38px 10px 24px 10px; border-radius: 10px;
-        background-color: var(--secondary-background-color, rgba(0, 0, 0, 0.35));
-        background-image: repeating-linear-gradient(to right, transparent 0px, transparent 6px, color-mix(in srgb, var(--secondary-text-color) 28%, transparent) 6px, color-mix(in srgb, var(--secondary-text-color) 28%, transparent) 18px);
+        border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(255, 255, 255, 0.12)));
+        background-color: color-mix(in srgb, var(--secondary-background-color, #1c1c1c) 55%, transparent);
+        background-image: repeating-linear-gradient(
+          to right,
+          transparent 0px,
+          transparent 4px,
+          color-mix(in srgb, var(--secondary-text-color) 15%, transparent) 6px,
+          color-mix(in srgb, var(--secondary-text-color) 15%, transparent) 12px
+        );
         background-size: 100% 1px; background-repeat: no-repeat; overflow: hidden; touch-action: none; cursor: ns-resize;
       }
       .slats { position: absolute; inset: 0; background-image: repeating-linear-gradient(to bottom, var(--primary-text-color) 0px, var(--primary-text-color) 6px, transparent 6px, transparent 8px); opacity: 0.85; pointer-events: none; }
