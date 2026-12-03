@@ -10,7 +10,7 @@ class SmartShutterCard extends HTMLElement {
   }
 
   getGridOptions() {
-    return { columns: 6, min_columns: 4, rows: 2, min_rows: 2 };
+    return { columns: 6, min_columns: 4, rows: 3, min_rows: 3 };
   }
 
   static getConfigForm() {
@@ -72,7 +72,7 @@ class SmartShutterCard extends HTMLElement {
     }
     return { cover, sensor, lockEntity, modeEntity };
   }
-  _render() {
+    _render() {
     const root = this.shadowRoot;
     root.textContent = "";
     const style = document.createElement("style");
@@ -325,3 +325,4 @@ if (!customElements.get("smart-shutter-card")) {
   window.customCards = window.customCards || [];
   window.customCards.push({ type: "smart-shutter-card", name: "Smart Shutter Card", description: "Carte volet animée avec cran persienne, verrouillage et modes.", preview: true });
 }
+
