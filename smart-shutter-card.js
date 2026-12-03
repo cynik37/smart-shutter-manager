@@ -175,8 +175,9 @@ class SmartShutterCard extends HTMLElement {
     });
 
     actionBtn.addEventListener("click", () => {
-      const { sensor, lockEntity } = this._getRelatedEntities();
-      const mvt = sensor ? sensor.state : this._localMoving;
+      const cover = this._hass.states[this._config.entity];
+      const coverState = cover?.state;
+      const mvt = coverState === "opening" || coverState === "closing" ? coverState : this._localMoving;
       if (mvt === "opening" || mvt === "closing") {
         this._localMoving = null;
         this._localTarget = null;
@@ -186,23 +187,16 @@ class SmartShutterCard extends HTMLElement {
           this._rafId = null;
         }
         this._animTarget = null;
-        const stoppedPos = Math.round(this._currentAnimPos ?? 0);
-        this._settledTarget = stoppedPos;
+        this._settledTarget = Math.round(this._currentAnimPos ?? 0);
         this._setLocalMode("Manuel");
         this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity });
         this._updateView();
-      } else if (lockEntity) {
-        this._hass.callService("switch", "toggle", { entity_id: lockEntity.entity_id });
       } else {
-        const nextLocked = !this._getLocalLocked();
-        this._setLocalLocked(nextLocked);
-        this._hass.callService("smart_shutter_manager", "set_lock", {
-          entity_id: this._config.entity,
-          locked: nextLocked,
-        }).catch(() => {});
+        this._setLocalLocked(!this._getLocalLocked());
         this._updateView();
       }
     });
+
 
     const updateDragFromEvent = (e) => {
       const rect = win.getBoundingClientRect();
