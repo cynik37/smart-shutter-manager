@@ -96,6 +96,9 @@ class SmartShutterCard extends HTMLElement {
         background: var(--ha-card-background, var(--card-background-color, rgba(0, 0, 0, 0.20)));
         overflow: hidden; user-select: none; -webkit-user-select: none;
       }
+      ha-card.demo {
+        min-height: 250px;
+      }
       .header { position: absolute; top: 2px; left: 8px; right: 6px; height: 34px; display: flex; align-items: center; z-index: 6; }
       .icon-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--paper-item-icon-color, var(--primary-text-color)); --mdc-icon-size: 20px; }
       .titles { flex: 1; padding: 0 6px; overflow: hidden; pointer-events: none; }
@@ -322,11 +325,15 @@ class SmartShutterCard extends HTMLElement {
   }
 
   _updateView() {
+    const isDemo = this._config.entity === "cover.demo_shutter";
+    const cardEl = this.shadowRoot.querySelector("ha-card");
+    if (cardEl) cardEl.classList.toggle("demo", isDemo);
+
     if (!this._hass || !this._config) return;
     const isDemo = this._config.entity === "cover.demo_shutter";
     const cover = (!isDemo && this._hass.states[this._config.entity]) || {
       state: "open",
-      attributes: { current_position: 45, friendly_name: "Salon", icon: "mdi:sofa" },
+      attributes: { current_position: 45, friendly_name: "Volet demo", icon: "mdi:coffee" },
     };
 
 
