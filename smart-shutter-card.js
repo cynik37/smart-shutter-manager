@@ -546,12 +546,12 @@ class SmartShutterCard extends HTMLElement {
       this._lastRealPos = realPos;
     } else if (realPos !== this._lastRealPos) {
       this._lastRealPos = realPos;
-      if (!this._localMoving && this._localTarget === null && coverState !== "opening" && coverState !== "closing") {
-        if (Math.abs(realPos - this._settledTarget) !== 0) {
-          const prevSettled = this._settledTarget;
-          this._settledTarget = realPos;
-          const newPhysicalMode = realPos === 0 ? "night" : realPos === 100 ? "day" : "manual";
-          this._setModeKey(newPhysicalMode);
+      if (!this._localMoving && this._localTarget === null) {
+        const prevSettled = this._settledTarget;
+        this._settledTarget = realPos;
+        const newPhysicalMode = realPos === 0 ? "night" : realPos === 100 ? "day" : "manual";
+        this._setModeKey(newPhysicalMode);
+        if (Math.abs(realPos - prevSettled) !== 0) {
           this._animateTo(prevSettled, realPos, 0.4, realPos === 0);
         }
       }
@@ -567,10 +567,8 @@ class SmartShutterCard extends HTMLElement {
     const moving = (mvt === "opening" || mvt === "closing") && !locked;
 
     let inferredTarget = this._settledTarget;
-    if (moving && this._localTarget === null) {
+    if (moving && this._localTarget === null && realPos === this._settledTarget) {
       inferredTarget = mvt === "opening" ? 100 : 0;
-      this._settledTarget = inferredTarget;
-      this._setModeKey(mvt === "opening" ? "day" : "night");
     }
 
     const targetPos = locked ? realPos : Number(this._localTarget !== null ? this._localTarget : inferredTarget);
