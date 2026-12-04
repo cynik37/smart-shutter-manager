@@ -209,9 +209,9 @@ class SmartShutterCard extends HTMLElement {
     const style = document.createElement("style");
     style.textContent = `
       :host { display: block; height: 100%; }
-      :host(:has(ha-card.demo)) { min-height: 220px; }
+      :host(:has(ha-card.demo)) { min-height: 225px; }
       ha-card {
-        position: relative; height: 100%; min-height: 0; box-sizing: border-box;
+        position: relative; height: 100%; min-height: 168px; box-sizing: border-box;
         border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, transparent);
         border-radius: var(--ha-card-border-radius, 12px);
         box-shadow: var(--ha-card-box-shadow, none);
@@ -397,7 +397,7 @@ class SmartShutterCard extends HTMLElement {
     }
 
     const startTime = performance.now();
-    const startDelayMs = 1200;
+    const startDelayMs = 500;
     const durationMs = durationSec * 1000;
 
     const step = (now) => {
