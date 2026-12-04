@@ -14,6 +14,7 @@ const TRANSLATIONS = {
     err_entity: "Please select a cover entity.",
     cfg_persienne: "Tilt / Ventilation position",
     cfg_travel_time: "Full travel time",
+    cfg_next_auto: "Next automation entity (optional)",
   },
   fr: {
     open: "Ouvert",
@@ -30,6 +31,7 @@ const TRANSLATIONS = {
     err_entity: "Veuillez sélectionner une entité volet (cover).",
     cfg_persienne: "Position Persienne",
     cfg_travel_time: "Temps de course complet",
+    cfg_next_auto: "Entité prochaine automatisation (optionnel)",
   },
   de: {
     open: "Geöffnet",
@@ -46,6 +48,7 @@ const TRANSLATIONS = {
     err_entity: "Bitte wählen Sie eine Rollladen-Entität aus.",
     cfg_persienne: "Lüftungsposition",
     cfg_travel_time: "Gesamtfahrzeit",
+    cfg_next_auto: "Nächste Automatisierung Entität (optional)",
   },
   nl: {
     open: "Open",
@@ -62,6 +65,7 @@ const TRANSLATIONS = {
     err_entity: "Selecteer een rolluik-entiteit (cover).",
     cfg_persienne: "Kierstand positie",
     cfg_travel_time: "Volledige looptijd",
+    cfg_next_auto: "Volgende automatisering entiteit (optioneel)",
   },
   es: {
     open: "Abierto",
@@ -78,6 +82,7 @@ const TRANSLATIONS = {
     err_entity: "Por favor, seleccione una entidad de persiana (cover).",
     cfg_persienne: "Posición persiana (ventilación)",
     cfg_travel_time: "Tiempo de recorrido completo",
+    cfg_next_auto: "Entidad próxima automatización (opcional)",
   },
   it: {
     open: "Aperto",
@@ -94,6 +99,7 @@ const TRANSLATIONS = {
     err_entity: "Seleziona un'entità tapparella (cover).",
     cfg_persienne: "Posizione ventilazione",
     cfg_travel_time: "Tempo di corsa completo",
+    cfg_next_auto: "Entità prossima automazione (opzionale)",
   },
 };
 class SmartShutterCard extends HTMLElement {
@@ -130,10 +136,12 @@ class SmartShutterCard extends HTMLElement {
         { name: "icon", selector: { icon: {} } },
         { name: "persienne_position", default: 15, selector: { number: { min: 1, max: 50, step: 1, unit_of_measurement: "%", mode: "slider" } } },
         { name: "travel_time", default: 18, selector: { number: { min: 5, max: 120, step: 1, unit_of_measurement: "s", mode: "box" } } },
+        { name: "next_auto_entity", selector: { entity: {} } },
       ],
       computeLabel: (schema) => {
         if (schema.name === "persienne_position") return dict.cfg_persienne || TRANSLATIONS.en.cfg_persienne;
         if (schema.name === "travel_time") return dict.cfg_travel_time || TRANSLATIONS.en.cfg_travel_time;
+        if (schema.name === "next_auto_entity") return dict.cfg_next_auto || TRANSLATIONS.en.cfg_next_auto;
         return undefined;
       },
     };
@@ -506,6 +514,15 @@ class SmartShutterCard extends HTMLElement {
   }
   _computeLocalNextAuto(locked, modeKey, targetPos) {
     if (locked) return { time: "", dir: "" };
+    if (this._config.next_auto_entity && this._hass?.states?.[this._config.next_auto_entity]) {
+      const st = this._hass.states[this._config.next_auto_entity];
+      const val = String(st.state || "").trim();
+      if (!val || val === "unknown" || val === "unavailable" || val === "none") {
+        return { time: "", dir: "" };
+      }
+      const dir = st.attributes?.direction || (targetPos === 0 ? "up" : "down");
+      return { time: val.slice(0, 5), dir };
+    }
     const sun = this._hass.states["sun.sun"];
     if (!sun) return { time: "", dir: "" };
     const nextSetting = sun.attributes?.next_setting, nextRising = sun.attributes?.next_rising;
