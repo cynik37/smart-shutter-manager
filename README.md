@@ -2,7 +2,14 @@
 
 A modern, smooth, and 100% standalone Lovelace card to control your roller shutters in **Home Assistant** — with zero backend integration or external dependencies required.
 
-🌍 **Supported UI languages:** English (`en`), Français (`fr`), Deutsch (`de`), Nederlands (`nl`), Español (`es`), Italiano (`it`)
+🌍 **Supported UI languages:** <p align="center">
+  <a href="#en"><img src="https://flagcdn.com/w20/gb.png" alt="English"> English</a> •
+  <a href="#fr"><img src="https://flagcdn.com/w20/fr.png" alt="Français"> Français</a> •
+  <a href="#de"><img src="https://flagcdn.com/w20/de.png" alt="Deutsch"> Deutsch</a> •
+  <a href="#nl"><img src="https://flagcdn.com/w20/nl.png" alt="Nederlands"> Nederlands</a> •
+  <a href="#es"><img src="https://flagcdn.com/w20/es.png" alt="Español"> Español</a> •
+  <a href="#it"><img src="https://flagcdn.com/w20/it.png" alt="Italiano"> Italiano</a>
+</p>
 
 ![Aperçu animé de Smart Shutter Card](https://github.com/cynik37/smart-shutter-manager/blob/main/demo-smart-shutter-manager.gif)
 ![screen Smart Shutter Card](https://github.com/cynik37/smart-shutter-manager/blob/main/screen-smart-shutter-manager.png)
@@ -63,7 +70,7 @@ travel_time: 18
 | `entity` | `string` | *(Required)* | Entity ID of the roller shutter (`cover.*`). |
 | `name` | `string` | Entity friendly name | Display name shown at the top of the card. |
 | `icon` | `string` | `mdi:window-shutter` | Top-left icon (tapping it triggers a full close). |
-| `persienne_position` | `number` | `15` | Opening percentage (`1` to `50%`) corresponding to the tilt/ventilation preset. |
+| `persienne_position` | `number` | `15` | Opening percentage (`1` to `xx%`) corresponding to the tilt/ventilation preset. |
 | `travel_time` | `number` | `18` | Full travel duration in seconds (`5` to `120s`) that the shutter takes to close in real life. |
 
 ---
@@ -125,7 +132,7 @@ travel_time: 18
 | `entity` | `string` | *(Requis)* | Identifiant de l'entité volet (`cover.*`). |
 | `name` | `string` | Nom de l'entité | Nom affiché en haut de la carte. |
 | `icon` | `string` | `mdi:window-shutter` | Icône affichée en haut à gauche (clic = fermeture complète). |
-| `persienne_position` | `number` | `15` | Pourcentage d'ouverture (`1` à `50 %`) correspondant au cran Persienne. |
+| `persienne_position` | `number` | `15` | Pourcentage d'ouverture (`1` à `xx %`) correspondant au cran Persienne. |
 | `travel_time` | `number` | `18` | Temps complet en secondes (`5` à `120 s`) que le volet met pour se fermer IRL. |
 
 </details>
