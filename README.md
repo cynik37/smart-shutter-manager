@@ -2,13 +2,13 @@
 
 A modern, smooth, and 100% standalone Lovelace card to control your roller shutters in **Home Assistant** — with zero backend integration or external dependencies required.
 
-🌍 **Supported UI languages:** <p align="center">
-  <a href="#en"><img src="https://flagcdn.com/w20/gb.png" alt="English"> English</a> •
-  <a href="#fr"><img src="https://flagcdn.com/w20/fr.png" alt="Français"> Français</a> •
-  <a href="#de"><img src="https://flagcdn.com/w20/de.png" alt="Deutsch"> Deutsch</a> •
-  <a href="#nl"><img src="https://flagcdn.com/w20/nl.png" alt="Nederlands"> Nederlands</a> •
-  <a href="#es"><img src="https://flagcdn.com/w20/es.png" alt="Español"> Español</a> •
-  <a href="#it"><img src="https://flagcdn.com/w20/it.png" alt="Italiano"> Italiano</a>
+<p>🌍 Supported UI languages: 
+  <span><img src="https://flagcdn.com/w20/gb.png" alt="English"> English</span> •
+  <span><img src="https://flagcdn.com/w20/fr.png" alt="Français"> Français</span> •
+  <span><img src="https://flagcdn.com/w20/de.png" alt="Deutsch"> Deutsch</span> •
+  <span><img src="https://flagcdn.com/w20/nl.png" alt="Nederlands"> Nederlands</span> •
+  <span><img src="https://flagcdn.com/w20/es.png" alt="Español"> Español</span> •
+  <span><img src="https://flagcdn.com/w20/it.png" alt="Italiano"> Italiano</span>
 </p>
 
 ![Aperçu animé de Smart Shutter Card](https://github.com/cynik37/smart-shutter-manager/blob/main/demo-smart-shutter-manager.gif)
