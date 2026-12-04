@@ -544,7 +544,7 @@ class SmartShutterCard extends HTMLElement {
     if (this._settledTarget === undefined) {
       this._settledTarget = realPos;
       this._lastRealPos = realPos;
-    }     } else if (realPos !== this._lastRealPos) {
+    } else if (realPos !== this._lastRealPos) {
       this._lastRealPos = realPos;
       if (!this._localMoving && this._localTarget === null) {
         const startVis = Math.round(this._currentAnimPos ?? this._settledTarget);
@@ -571,8 +571,8 @@ class SmartShutterCard extends HTMLElement {
 
     const mvt = coverState === "opening" || coverState === "closing" ? coverState : (this._localMoving || "arret");
     const moving = (mvt === "opening" || mvt === "closing") && !locked;
-
     const inferredTarget = this._settledTarget;
+
     const targetPos = locked ? realPos : Number(this._localTarget !== null ? this._localTarget : inferredTarget);
     const persienne = Number(this._config.persienne_position ?? 15);
     const travel = Number(this._config.travel_time ?? 18);
@@ -580,7 +580,8 @@ class SmartShutterCard extends HTMLElement {
     this.shadowRoot.getElementById("winBox").style.backgroundPosition = `0 ${100 - persienne}%`;
     const mainIconEl = this.shadowRoot.getElementById("mainIcon");
     const iconName = this._config.icon || cover.attributes.icon || "mdi:window-shutter";
-    mainIconEl.icon = iconName; mainIconEl.setAttribute("icon", iconName);
+    mainIconEl.icon = iconName;
+    mainIconEl.setAttribute("icon", iconName);
     this.shadowRoot.getElementById("nameTxt").textContent = this._config.name || cover.attributes.friendly_name || this._config.entity;
 
     const stateEl = this.shadowRoot.getElementById("stateTxt");
@@ -596,12 +597,25 @@ class SmartShutterCard extends HTMLElement {
       else stateEl.textContent = `${targetPos} %`;
     }
 
-    const actionIcon = this.shadowRoot.getElementById("actionIcon"), actionBtn = this.shadowRoot.getElementById("actionBtn");
-    if (moving) { actionIcon.icon = "mdi:stop"; actionIcon.setAttribute("icon", "mdi:stop"); actionBtn.style.color = "var(--error-color, #ff453a)"; }
-    else if (locked) { actionIcon.icon = "mdi:lock"; actionIcon.setAttribute("icon", "mdi:lock"); actionBtn.style.color = "var(--warning-color, #ff9500)"; }
-    else { actionIcon.icon = "mdi:lock-open-variant"; actionIcon.setAttribute("icon", "mdi:lock-open-variant"); actionBtn.style.color = "var(--secondary-text-color)"; }
+    const actionIcon = this.shadowRoot.getElementById("actionIcon");
+    const actionBtn = this.shadowRoot.getElementById("actionBtn");
+    if (moving) {
+      actionIcon.icon = "mdi:stop";
+      actionIcon.setAttribute("icon", "mdi:stop");
+      actionBtn.style.color = "var(--error-color, #ff453a)";
+    } else if (locked) {
+      actionIcon.icon = "mdi:lock";
+      actionIcon.setAttribute("icon", "mdi:lock");
+      actionBtn.style.color = "var(--warning-color, #ff9500)";
+    } else {
+      actionIcon.icon = "mdi:lock-open-variant";
+      actionIcon.setAttribute("icon", "mdi:lock-open-variant");
+      actionBtn.style.color = "var(--secondary-text-color)";
+    }
 
-    this.shadowRoot.getElementById("handleBox").style.backgroundColor = locked ? "var(--disabled-text-color, rgba(160,160,160,0.45))" : "var(--primary-text-color)";
+    this.shadowRoot.getElementById("handleBox").style.backgroundColor = locked
+      ? "var(--disabled-text-color, rgba(160,160,160,0.45))"
+      : "var(--primary-text-color)";
     const modeKey = this._getModeKey(targetPos);
     this.shadowRoot.getElementById("modeTxt").textContent = modeKey ? `${this._t("mode")} : ${this._t(modeKey)}` : "";
 
@@ -609,8 +623,12 @@ class SmartShutterCard extends HTMLElement {
     const auto = this._computeLocalNextAuto(locked, modeKey, targetPos);
     nextBox.textContent = "";
     if (auto.time) {
-      const ico = document.createElement("ha-icon"); ico.icon = auto.dir === "up" ? "mdi:arrow-up" : "mdi:arrow-down"; ico.setAttribute("icon", ico.icon);
-      const sp = document.createElement("span"); sp.textContent = auto.time; nextBox.append(ico, sp);
+      const ico = document.createElement("ha-icon");
+      ico.icon = auto.dir === "up" ? "mdi:arrow-up" : "mdi:arrow-down";
+      ico.setAttribute("icon", ico.icon);
+      const sp = document.createElement("span");
+      sp.textContent = auto.time;
+      nextBox.append(ico, sp);
     }
 
     if (!this._dragging) {
@@ -624,7 +642,7 @@ class SmartShutterCard extends HTMLElement {
         const diff = Math.abs(targetPos - startFrom);
         const durSec = (diff / 100) * travel;
         this._animateTo(startFrom, targetPos, durSec, targetPos === 0);
-      }       } else if (!moving && !this._syncingText) {
+      } else if (!moving && !this._syncingText) {
         if (this._rafId) {
           cancelAnimationFrame(this._rafId);
           this._rafId = null;
