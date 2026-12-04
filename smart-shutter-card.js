@@ -439,7 +439,7 @@ class SmartShutterCard extends HTMLElement {
     const cover = this._hass?.states?.[this._config.entity];
     const curPos = Number(cover?.attributes?.current_position ?? 0);
     const travel = Number(this._config.travel_time ?? 18);
-    const durationMs = Math.max(Math.round((Math.abs(targetPos - curPos) / 100) * travel * 1000) + 1200, 1500);
+    const durationMs = Math.max(Math.round((Math.abs(targetPos - curPos) / 100) * travel * 1000), 500);
     this._moveTimer = setTimeout(() => { this._localMoving = null; this._localTarget = null; this._updateView(); }, durationMs);
     this._updateView();
   }
@@ -476,7 +476,6 @@ class SmartShutterCard extends HTMLElement {
     }
 
     const startTime = performance.now();
-    const startDelayMs = 1200;
     const durationMs = durationSec * 1000;
 
     const step = (now) => {
@@ -485,7 +484,7 @@ class SmartShutterCard extends HTMLElement {
         this._animTarget = null;
         return;
       }
-      const elapsed = Math.max(now - startTime - startDelayMs, 0);
+      const elapsed = Math.max(now - startTime, 0);
       const progress = Math.min(elapsed / durationMs, 1);
       this._currentAnimPos = fromPos + (toPos - fromPos) * progress;
       const done = progress === 1;
@@ -542,22 +541,18 @@ class SmartShutterCard extends HTMLElement {
       this._currentAnimPos = realPos;
     }
 
-    const physicalSig = `${coverState}_${realPos}`;
     if (this._settledTarget === undefined) {
       this._settledTarget = realPos;
-      this._lastPhysicalSig = physicalSig;
-    } else if (physicalSig !== this._lastPhysicalSig) {
-      this._lastPhysicalSig = physicalSig;
-      if (!this._localMoving && (coverState === "open" || coverState === "closed")) {
-        const effectivePos = cover.attributes.current_position !== undefined
-          ? Number(cover.attributes.current_position)
-          : (coverState === "open" ? 100 : 0);
-        if (Math.abs(effectivePos - this._settledTarget) !== 0) {
+      this._lastRealPos = realPos;
+    } else if (realPos !== this._lastRealPos) {
+      this._lastRealPos = realPos;
+      if (!this._localMoving && this._localTarget === null && coverState !== "opening" && coverState !== "closing") {
+        if (Math.abs(realPos - this._settledTarget) !== 0) {
           const prevSettled = this._settledTarget;
-          this._settledTarget = effectivePos;
-          const newPhysicalMode = effectivePos === 0 ? "night" : effectivePos === 100 ? "day" : "manual";
+          this._settledTarget = realPos;
+          const newPhysicalMode = realPos === 0 ? "night" : realPos === 100 ? "day" : "manual";
           this._setModeKey(newPhysicalMode);
-          this._animateTo(prevSettled, effectivePos, 0.4, effectivePos === 0);
+          this._animateTo(prevSettled, realPos, 0.4, realPos === 0);
         }
       }
     }
