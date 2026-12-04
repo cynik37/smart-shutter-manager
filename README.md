@@ -74,7 +74,28 @@ travel_time: 18
 | `travel_time` | `number` | `18` | Full travel duration in seconds (`5` to `120s`) that the shutter takes to close in real life. |
 
 ---
+### 🤖 Using the Lock in Your Automations
 
+When added to a dashboard, the card automatically creates two native Home Assistant helper entities for each shutter (e.g. for `cover.volet_salon`):
+* `input_boolean.smart_shutter_lock_volet_salon` (`on` when locked)
+* `input_select.smart_shutter_mode_volet_salon` (`day`, `night`, or `manual`)
+
+You can use the lock entity in any automation to prevent a locked shutter from opening or closing automatically without triggering the motor:
+
+```yaml
+action: cover.open_cover
+target:
+  entity_id: >
+    {% set shutters = ['cover.volet_salon', 'cover.volet_cuisine'] %}
+    {% set ns = namespace(unlocked=[]) %}
+    {% for s in shutters %}
+      {% set lock_id = 'input_boolean.smart_shutter_lock_' ~ (s | replace('cover.', '')) %}
+      {% if not is_state(lock_id, 'on') %}
+        {% set ns.unlocked = ns.unlocked + [s] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.unlocked }}
+```
 <details>
 <summary>🇫🇷 <b>Version Française (Cliquez pour dérouler)</b></summary>
 
@@ -135,6 +156,28 @@ travel_time: 18
 | `persienne_position` | `number` | `15` | Pourcentage d'ouverture (`1` à `xx %`) correspondant au cran Persienne. |
 | `travel_time` | `number` | `18` | Temps complet en secondes (`5` à `120 s`) que le volet met pour se fermer IRL. |
 
+### 🤖 Utiliser le verrouillage dans vos automatisations
+
+Dès qu'elle est affichée sur un tableau de bord, la carte crée automatiquement deux entrées natives Home Assistant pour chaque volet (par exemple pour `cover.volet_salon`) :
+* `input_boolean.smart_shutter_lock_volet_salon` (`on` lorsque le cadenas est activé)
+* `input_select.smart_shutter_mode_volet_salon` (`day`, `night` ou `manual`)
+
+Vous pouvez filtrer les volets verrouillés dans vos automatisations pour ne jamais solliciter le moteur d'un volet bloqué :
+
+```yaml
+action: cover.open_cover
+target:
+  entity_id: >
+    {% set volets = ['cover.volet_salon', 'cover.volet_cuisine'] %}
+    {% set ns = namespace(autorises=[]) %}
+    {% for v in volets %}
+      {% set lock_id = 'input_boolean.smart_shutter_lock_' ~ (v | replace('cover.', '')) %}
+      {% if not is_state(lock_id, 'on') %}
+        {% set ns.autorises = ns.autorises + [v] %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.autorises }}
+```
 </details>
 
 ---
