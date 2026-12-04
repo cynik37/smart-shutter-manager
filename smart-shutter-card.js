@@ -544,15 +544,21 @@ class SmartShutterCard extends HTMLElement {
     if (this._settledTarget === undefined) {
       this._settledTarget = realPos;
       this._lastRealPos = realPos;
-    } else if (realPos !== this._lastRealPos) {
+    }     } else if (realPos !== this._lastRealPos) {
       this._lastRealPos = realPos;
-      if (!this._localMoving && this._localTarget === null && coverState !== "opening" && coverState !== "closing") {
-        if (Math.abs(realPos - this._settledTarget) !== 0) {
-          const prevSettled = this._settledTarget;
-          this._settledTarget = realPos;
-          const newPhysicalMode = realPos === 0 ? "night" : realPos === 100 ? "day" : "manual";
-          this._setModeKey(newPhysicalMode);
-          this._animateTo(prevSettled, realPos, 0.4, realPos === 0);
+      if (!this._localMoving && this._localTarget === null) {
+        const startVis = Math.round(this._currentAnimPos ?? this._settledTarget);
+        this._settledTarget = realPos;
+        const newPhysicalMode = realPos === 0 ? "night" : realPos === 100 ? "day" : "manual";
+        this._setModeKey(newPhysicalMode);
+        if (Math.abs(realPos - startVis) !== 0) {
+          this._syncingText = Math.max(realPos, startVis) === realPos ? "opening" : "closing";
+          if (this._syncTimer) clearTimeout(this._syncTimer);
+          this._syncTimer = setTimeout(() => {
+            this._syncingText = null;
+            this._updateView();
+          }, 1200);
+          this._animateTo(startVis, realPos, 1.2, realPos === 0);
         }
       }
     }
@@ -566,13 +572,7 @@ class SmartShutterCard extends HTMLElement {
     const mvt = coverState === "opening" || coverState === "closing" ? coverState : (this._localMoving || "arret");
     const moving = (mvt === "opening" || mvt === "closing") && !locked;
 
-    let inferredTarget = this._settledTarget;
-    if (moving && this._localTarget === null) {
-      inferredTarget = mvt === "opening" ? 100 : 0;
-      this._settledTarget = inferredTarget;
-      this._setModeKey(mvt === "opening" ? "day" : "night");
-    }
-
+    const inferredTarget = this._settledTarget;
     const targetPos = locked ? realPos : Number(this._localTarget !== null ? this._localTarget : inferredTarget);
     const persienne = Number(this._config.persienne_position ?? 15);
     const travel = Number(this._config.travel_time ?? 18);
@@ -584,9 +584,10 @@ class SmartShutterCard extends HTMLElement {
     this.shadowRoot.getElementById("nameTxt").textContent = this._config.name || cover.attributes.friendly_name || this._config.entity;
 
     const stateEl = this.shadowRoot.getElementById("stateTxt");
-    if (moving) {
-      stateEl.textContent = mvt === "opening" ? this._t("opening") : this._t("closing");
-      stateEl.style.color = mvt === "opening" ? "var(--success-color, #4cd964)" : "var(--warning-color, #ff9500)";
+    const textMvt = moving ? mvt : this._syncingText;
+    if (textMvt) {
+      stateEl.textContent = textMvt === "opening" ? this._t("opening") : this._t("closing");
+      stateEl.style.color = textMvt === "opening" ? "var(--success-color, #4cd964)" : "var(--warning-color, #ff9500)";
     } else {
       stateEl.style.color = "var(--primary-text-color)";
       if (targetPos === 100) stateEl.textContent = this._t("open");
@@ -623,7 +624,7 @@ class SmartShutterCard extends HTMLElement {
         const diff = Math.abs(targetPos - startFrom);
         const durSec = (diff / 100) * travel;
         this._animateTo(startFrom, targetPos, durSec, targetPos === 0);
-      } else if (!moving) {
+      }       } else if (!moving && !this._syncingText) {
         if (this._rafId) {
           cancelAnimationFrame(this._rafId);
           this._rafId = null;
