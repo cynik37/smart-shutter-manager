@@ -1,3 +1,101 @@
+const TRANSLATIONS = {
+  en: {
+    open: "Open",
+    closed: "Closed",
+    persienne: "Tilt",
+    opening: "Opening...",
+    closing: "Closing...",
+    mode: "Mode",
+    day: "Day",
+    night: "Night",
+    manual: "Manual",
+    demo_name: "Living Room",
+    default_name: "Shutter",
+    err_entity: "Please select a cover entity.",
+    cfg_persienne: "Tilt / Ventilation position",
+    cfg_travel_time: "Full travel time",
+  },
+  fr: {
+    open: "Ouvert",
+    closed: "Fermé",
+    persienne: "Persienne",
+    opening: "Ouverture...",
+    closing: "Fermeture...",
+    mode: "Mode",
+    day: "Jour",
+    night: "Nuit",
+    manual: "Manuel",
+    demo_name: "Salon",
+    default_name: "Volet",
+    err_entity: "Veuillez sélectionner une entité volet (cover).",
+    cfg_persienne: "Position Persienne",
+    cfg_travel_time: "Temps de course complet",
+  },
+  de: {
+    open: "Geöffnet",
+    closed: "Geschlossen",
+    persienne: "Lüftung",
+    opening: "Öffnet...",
+    closing: "Schließt...",
+    mode: "Modus",
+    day: "Tag",
+    night: "Nacht",
+    manual: "Manuell",
+    demo_name: "Wohnzimmer",
+    default_name: "Rollladen",
+    err_entity: "Bitte wählen Sie eine Rollladen-Entität aus.",
+    cfg_persienne: "Lüftungsposition",
+    cfg_travel_time: "Gesamtfahrzeit",
+  },
+  nl: {
+    open: "Open",
+    closed: "Gesloten",
+    persienne: "Kierstand",
+    opening: "Openen...",
+    closing: "Sluiten...",
+    mode: "Modus",
+    day: "Dag",
+    night: "Nacht",
+    manual: "Handmatig",
+    demo_name: "Woonkamer",
+    default_name: "Rolluik",
+    err_entity: "Selecteer een rolluik-entiteit (cover).",
+    cfg_persienne: "Kierstand positie",
+    cfg_travel_time: "Volledige looptijd",
+  },
+  es: {
+    open: "Abierto",
+    closed: "Cerrado",
+    persienne: "Persiana",
+    opening: "Abriendo...",
+    closing: "Cerrando...",
+    mode: "Modo",
+    day: "Día",
+    night: "Noche",
+    manual: "Manual",
+    demo_name: "Salón",
+    default_name: "Persiana",
+    err_entity: "Por favor, seleccione una entidad de persiana (cover).",
+    cfg_persienne: "Posición persiana (ventilación)",
+    cfg_travel_time: "Tiempo de recorrido completo",
+  },
+  it: {
+    open: "Aperto",
+    closed: "Chiuso",
+    persienne: "Ventilazione",
+    opening: "Apertura...",
+    closing: "Chiusura...",
+    mode: "Modalità",
+    day: "Giorno",
+    night: "Notte",
+    manual: "Manuale",
+    demo_name: "Soggiorno",
+    default_name: "Tapparella",
+    err_entity: "Seleziona un'entità tapparella (cover).",
+    cfg_persienne: "Posizione ventilazione",
+    cfg_travel_time: "Tempo di corsa completo",
+  },
+};
 class SmartShutterCard extends HTMLElement {
   constructor() {
     super();
@@ -9,11 +107,22 @@ class SmartShutterCard extends HTMLElement {
     this._moveTimer = null;
   }
 
+  _t(key) {
+    const rawLang = (this._hass?.language || document.querySelector("home-assistant")?.hass?.language || navigator.language || "en").toLowerCase();
+    const lang = rawLang.split("-")[0];
+    const dict = TRANSLATIONS[lang] || TRANSLATIONS.en;
+    return dict[key] || TRANSLATIONS.en[key] || key;
+  }
+
   getGridOptions() {
     return { columns: 6, min_columns: 4, rows: 3, min_rows: 3 };
   }
 
   static getConfigForm() {
+    const rawLang = (document.querySelector("home-assistant")?.hass?.language || navigator.language || "en").toLowerCase();
+    const lang = rawLang.split("-")[0];
+    const dict = TRANSLATIONS[lang] || TRANSLATIONS.en;
+
     return {
       schema: [
         { name: "entity", required: true, selector: { entity: { domain: "cover" } } },
@@ -22,22 +131,29 @@ class SmartShutterCard extends HTMLElement {
         { name: "persienne_position", default: 15, selector: { number: { min: 1, max: 50, step: 1, unit_of_measurement: "%", mode: "slider" } } },
         { name: "travel_time", default: 18, selector: { number: { min: 5, max: 120, step: 1, unit_of_measurement: "s", mode: "box" } } },
       ],
+      computeLabel: (schema) => {
+        if (schema.name === "persienne_position") return dict.cfg_persienne || TRANSLATIONS.en.cfg_persienne;
+        if (schema.name === "travel_time") return dict.cfg_travel_time || TRANSLATIONS.en.cfg_travel_time;
+        return undefined;
+      },
     };
   }
 
   static getStubConfig() {
+    const rawLang = (document.querySelector("home-assistant")?.hass?.language || navigator.language || "en").toLowerCase();
+    const lang = rawLang.split("-")[0];
+    const dict = TRANSLATIONS[lang] || TRANSLATIONS.en;
     return {
       entity: "cover.demo_shutter",
-      name: "Salon",
+      name: dict.demo_name || "Living Room",
       icon: "mdi:sofa",
       persienne_position: 15,
       travel_time: 18,
     };
   }
 
-
   setConfig(config) {
-    if (!config.entity) throw new Error("Veuillez sélectionner une entité volet (cover).");
+    if (!config.entity) throw new Error(this._t("err_entity"));
     this._config = { persienne_position: 15, travel_time: 18, icon: "mdi:window-shutter", ...config };
     this._render();
   }
@@ -57,15 +173,15 @@ class SmartShutterCard extends HTMLElement {
         if (!ents.includes(this._config.entity)) return;
 
         if (d.service === "open_cover") {
-          this._setLocalMode("Jour");
+          this._setLocalMode("day");
           this._startLocalMovement("opening", 100);
         } else if (d.service === "close_cover") {
-          this._setLocalMode("Nuit");
+          this._setLocalMode("night");
           this._startLocalMovement("closing", 0);
         } else if (d.service === "set_cover_position" && sd.position !== undefined) {
           const pos = Number(sd.position);
           const cur = Number(this._hass.states[this._config.entity]?.attributes?.current_position ?? 0);
-          this._setLocalMode(pos === 0 ? "Nuit" : pos === 100 ? "Jour" : "Manuel");
+          this._setLocalMode(pos === 0 ? "night" : pos === 100 ? "day" : "manual");
           if (pos !== cur) {
             this._startLocalMovement(Math.max(pos, cur) === pos ? "opening" : "closing", pos);
           }
@@ -75,30 +191,34 @@ class SmartShutterCard extends HTMLElement {
     this._updateView();
   }
 
-
   _storageKey(suffix) { return `ssm_${this._config.entity}_${suffix}`; }
   _getLocalLocked() { return localStorage.getItem(this._storageKey("locked")) === "true"; }
   _setLocalLocked(val) { localStorage.setItem(this._storageKey("locked"), val ? "true" : "false"); }
-  _getLocalMode(pos) { return localStorage.getItem(this._storageKey("mode")) || (pos === 0 ? "Nuit" : pos === 100 ? "Jour" : "Manuel"); }
+  _getLocalMode(pos) {
+    const saved = localStorage.getItem(this._storageKey("mode"));
+    if (saved === "Jour") return "day";
+    if (saved === "Nuit") return "night";
+    if (saved === "Manuel") return "manual";
+    return saved || (pos === 0 ? "night" : pos === 100 ? "day" : "manual");
+  }
   _setLocalMode(mode) { localStorage.setItem(this._storageKey("mode"), mode); }
 
-    _render() {
+  _render() {
     const root = this.shadowRoot;
     root.textContent = "";
     const style = document.createElement("style");
     style.textContent = `
       :host { display: block; height: 100%; }
+      :host(:has(ha-card.demo)) { min-height: 220px; }
       ha-card {
-        position: relative; height: 100%; min-height: 168px; box-sizing: border-box;
+        position: relative; height: 100%; min-height: 0; box-sizing: border-box;
         border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, transparent);
         border-radius: var(--ha-card-border-radius, 12px);
         box-shadow: var(--ha-card-box-shadow, none);
         background: var(--ha-card-background, var(--card-background-color, rgba(0, 0, 0, 0.20)));
         overflow: hidden; user-select: none; -webkit-user-select: none;
       }
-      ha-card.demo {
-        min-height: 250px;
-      }
+      ha-card.demo { min-height: 220px; }
       .header { position: absolute; top: 2px; left: 8px; right: 6px; height: 34px; display: flex; align-items: center; z-index: 6; }
       .icon-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--paper-item-icon-color, var(--primary-text-color)); --mdc-icon-size: 20px; }
       .titles { flex: 1; padding: 0 6px; overflow: hidden; pointer-events: none; }
@@ -161,7 +281,7 @@ class SmartShutterCard extends HTMLElement {
 
     iconBtn.addEventListener("click", () => {
       if (this._isLocked) return;
-      this._setLocalMode("Nuit");
+      this._setLocalMode("night");
       this._startLocalMovement("closing", 0);
       this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
     });
@@ -180,7 +300,7 @@ class SmartShutterCard extends HTMLElement {
         }
         this._animTarget = null;
         this._settledTarget = Math.round(this._currentAnimPos ?? 0);
-        this._setLocalMode("Manuel");
+        this._setLocalMode("manual");
         this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity });
         this._updateView();
       } else {
@@ -188,7 +308,6 @@ class SmartShutterCard extends HTMLElement {
         this._updateView();
       }
     });
-
 
     const updateDragFromEvent = (e) => {
       const rect = win.getBoundingClientRect();
@@ -211,23 +330,22 @@ class SmartShutterCard extends HTMLElement {
       const curPos = Number(cover?.attributes?.current_position ?? 0);
 
       if (Math.max(p, 98) === p) {
-        this._setLocalMode("Jour");
+        this._setLocalMode("day");
         if (curPos !== 100) this._startLocalMovement("opening", 100);
         this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
       } else if (p === 0) {
-        this._setLocalMode("Nuit");
+        this._setLocalMode("night");
         if (curPos !== 0) this._startLocalMovement("closing", 0);
         this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
       } else {
         const finalPos = Math.max(p, persienne);
-        this._setLocalMode("Manuel");
+        this._setLocalMode("manual");
         if (finalPos !== curPos) {
           this._startLocalMovement(Math.max(finalPos, curPos) === finalPos ? "opening" : "closing", finalPos);
         }
         this._hass.callService("cover", "set_cover_position", { entity_id: this._config.entity, position: finalPos });
       }
     };
-
 
     win.addEventListener("pointerdown", onStart);
     window.addEventListener("pointermove", onMove, { passive: false });
@@ -242,7 +360,7 @@ class SmartShutterCard extends HTMLElement {
     const cover = this._hass?.states?.[this._config.entity];
     const curPos = Number(cover?.attributes?.current_position ?? 0);
     const travel = Number(this._config.travel_time ?? 18);
-    const durationMs = Math.max(Math.round((Math.abs(targetPos - curPos) / 100) * travel * 1500) + 1000, 2000);
+    const durationMs = Math.max(Math.round((Math.abs(targetPos - curPos) / 100) * travel * 1000) + 1200, 1500);
     this._moveTimer = setTimeout(() => { this._localMoving = null; this._localTarget = null; this._updateView(); }, durationMs);
     this._updateView();
   }
@@ -268,7 +386,7 @@ class SmartShutterCard extends HTMLElement {
     handle.style.transform = `translate(-50%, -${closedVisual}%)`;
   }
 
-    _animateTo(fromPos, toPos, durationSec, isClosedZeroAtEnd) {
+  _animateTo(fromPos, toPos, durationSec, isClosedZeroAtEnd) {
     if (this._rafId) cancelAnimationFrame(this._rafId);
     this._animTarget = toPos;
 
@@ -279,7 +397,7 @@ class SmartShutterCard extends HTMLElement {
     }
 
     const startTime = performance.now();
-    const startDelayMs = 500;
+    const startDelayMs = 1200;
     const durationMs = durationSec * 1000;
 
     const step = (now) => {
@@ -299,15 +417,16 @@ class SmartShutterCard extends HTMLElement {
       } else {
         this._rafId = null;
         this._currentAnimPos = toPos;
+        this._localMoving = null;
+        this._localTarget = null;
+        if (this._moveTimer) clearTimeout(this._moveTimer);
+        this._updateView();
       }
     };
 
-
     this._rafId = requestAnimationFrame(step);
   }
-
-
-  _computeLocalNextAuto(locked, modeVal, targetPos) {
+  _computeLocalNextAuto(locked, modeKey, targetPos) {
     if (locked) return { time: "", dir: "" };
     const sun = this._hass.states["sun.sun"];
     if (!sun) return { time: "", dir: "" };
@@ -332,7 +451,7 @@ class SmartShutterCard extends HTMLElement {
 
     const cover = (!isDemo && this._hass.states[this._config.entity]) || {
       state: "open",
-      attributes: { current_position: 45, friendly_name: "Salon", icon: "mdi:sofa" },
+      attributes: { current_position: 45, friendly_name: this._t("demo_name"), icon: "mdi:sofa" },
     };
 
     const locked = this._getLocalLocked();
@@ -357,7 +476,7 @@ class SmartShutterCard extends HTMLElement {
         if (Math.abs(effectivePos - this._settledTarget) !== 0) {
           const prevSettled = this._settledTarget;
           this._settledTarget = effectivePos;
-          const newPhysicalMode = effectivePos === 0 ? "Nuit" : effectivePos === 100 ? "Jour" : "Manuel";
+          const newPhysicalMode = effectivePos === 0 ? "night" : effectivePos === 100 ? "day" : "manual";
           this._setLocalMode(newPhysicalMode);
           this._animateTo(prevSettled, effectivePos, 0.4, effectivePos === 0);
         }
@@ -377,7 +496,7 @@ class SmartShutterCard extends HTMLElement {
     if (moving && this._localTarget === null) {
       inferredTarget = mvt === "opening" ? 100 : 0;
       this._settledTarget = inferredTarget;
-      this._setLocalMode(mvt === "opening" ? "Jour" : "Nuit");
+      this._setLocalMode(mvt === "opening" ? "day" : "night");
     }
 
     const targetPos = locked ? realPos : Number(this._localTarget !== null ? this._localTarget : inferredTarget);
@@ -392,13 +511,13 @@ class SmartShutterCard extends HTMLElement {
 
     const stateEl = this.shadowRoot.getElementById("stateTxt");
     if (moving) {
-      stateEl.textContent = mvt === "opening" ? "Ouverture..." : "Fermeture...";
+      stateEl.textContent = mvt === "opening" ? this._t("opening") : this._t("closing");
       stateEl.style.color = mvt === "opening" ? "var(--success-color, #4cd964)" : "var(--warning-color, #ff9500)";
     } else {
       stateEl.style.color = "var(--primary-text-color)";
-      if (targetPos === 100) stateEl.textContent = "Ouvert";
-      else if (targetPos === 0) stateEl.textContent = "Fermé";
-      else if (Math.max(targetPos, persienne + 3) === persienne + 3) stateEl.textContent = "Persienne";
+      if (targetPos === 100) stateEl.textContent = this._t("open");
+      else if (targetPos === 0) stateEl.textContent = this._t("closed");
+      else if (Math.max(targetPos, persienne + 3) === persienne + 3) stateEl.textContent = this._t("persienne");
       else stateEl.textContent = `${targetPos} %`;
     }
 
@@ -408,11 +527,11 @@ class SmartShutterCard extends HTMLElement {
     else { actionIcon.icon = "mdi:lock-open-variant"; actionIcon.setAttribute("icon", "mdi:lock-open-variant"); actionBtn.style.color = "var(--secondary-text-color)"; }
 
     this.shadowRoot.getElementById("handleBox").style.backgroundColor = locked ? "var(--disabled-text-color, rgba(160,160,160,0.45))" : "var(--primary-text-color)";
-    const modeVal = this._getLocalMode(targetPos);
-    this.shadowRoot.getElementById("modeTxt").textContent = modeVal ? `Mode : ${modeVal}` : "";
+    const modeKey = this._getLocalMode(targetPos);
+    this.shadowRoot.getElementById("modeTxt").textContent = modeKey ? `${this._t("mode")} : ${this._t(modeKey)}` : "";
 
     const nextBox = this.shadowRoot.getElementById("nextAutoBox");
-    const auto = this._computeLocalNextAuto(locked, modeVal, targetPos);
+    const auto = this._computeLocalNextAuto(locked, modeKey, targetPos);
     nextBox.textContent = "";
     if (auto.time) {
       const ico = document.createElement("ha-icon"); ico.icon = auto.dir === "up" ? "mdi:arrow-up" : "mdi:arrow-down"; ico.setAttribute("icon", ico.icon);
@@ -446,5 +565,5 @@ class SmartShutterCard extends HTMLElement {
 if (!customElements.get("smart-shutter-card")) {
   customElements.define("smart-shutter-card", SmartShutterCard);
   window.customCards = window.customCards || [];
-  window.customCards.push({ type: "smart-shutter-card", name: "Smart Shutter Card", description: "Carte volet animée avec cran persienne, verrouillage et modes.", preview: true });
+  window.customCards.push({ type: "smart-shutter-card", name: "Smart Shutter Card", description: "Animated roller shutter card with tilt preset, lock, and modes.", preview: true });
 }
