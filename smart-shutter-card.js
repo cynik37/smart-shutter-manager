@@ -658,16 +658,18 @@ class SmartShutterCard extends HTMLElement {
       stateTxt.textContent = `${pos}%`;
     }
 
+    // Icône Stop / Cadenas (verrouillé en orange)
     if (mvt === "opening" || mvt === "closing") {
       actionIcon.setAttribute("icon", "mdi:stop");
-      actionIcon.style.color = "var(--warning-color, #ff9800)";
+      actionIcon.style.color = "var(--error-color, #f44336)";
     } else if (locked) {
       actionIcon.setAttribute("icon", "mdi:lock");
-      actionIcon.style.color = "var(--error-color, #f44336)";
+      actionIcon.style.color = "var(--warning-color, #ff9800)";
     } else {
-      actionIcon.setAttribute("icon", "mdi:lock-open-outline");
+      actionIcon.setAttribute("icon", "mdi:lock-open");
       actionIcon.style.color = "var(--secondary-text-color)";
     }
+
 
     const closedPct = 100 - pos;
     slatsBox.style.height = `${closedPct}%`;
@@ -679,16 +681,35 @@ class SmartShutterCard extends HTMLElement {
     const modeKey = this._getModeKey(pos);
     modeTxt.textContent = `${this._t("mode")}: ${this._t(modeKey)}`;
 
+    // Prochaine automatisation avec flèche (masqué si absent ou invalide)
     nextAutoBox.textContent = "";
-    if (this._config.next_auto_entity && this._hass?.states?.[this._config.next_auto_entity]) {
-      const nextSt = this._hass.states[this._config.next_auto_entity];
-      if (nextSt.state && nextSt.state !== "unavailable" && nextSt.state !== "unknown") {
-        const ic = document.createElement("ha-icon");
-        ic.setAttribute("icon", "mdi:clock-outline");
-        const sp = document.createElement("span");
-        sp.textContent = nextSt.state;
-        nextAutoBox.append(ic, sp);
+    const nextEntId = this._config.next_auto_entity;
+    const nextSt = nextEntId ? this._hass?.states?.[nextEntId] : null;
+    const rawVal = nextSt?.state ? String(nextSt.state).trim() : "";
+
+    if (
+      nextSt &&
+      rawVal &&
+      rawVal !== "unavailable" &&
+      rawVal !== "unknown" &&
+      rawVal.toLowerCase() !== "none" &&
+      rawVal !== "-"
+    ) {
+      const attrs = nextSt.attributes || {};
+      const dirHint = `${rawVal} ${attrs.action || ""} ${attrs.direction || ""} ${attrs.friendly_name || ""}`.toLowerCase();
+
+      let arrowIcon = attrs.icon || "mdi:clock";
+      if (dirHint.includes("open") || dirHint.includes("ouvr") || dirHint.includes("up") || dirHint.includes("mont") || dirHint.includes("day") || dirHint.includes("jour") || dirHint.includes("↑")) {
+        arrowIcon = "mdi:arrow-up";
+      } else if (dirHint.includes("clos") || dirHint.includes("ferm") || dirHint.includes("down") || dirHint.includes("desc") || dirHint.includes("night") || dirHint.includes("nuit") || dirHint.includes("↓")) {
+        arrowIcon = "mdi:arrow-down";
       }
+
+      const ic = document.createElement("ha-icon");
+      ic.setAttribute("icon", arrowIcon);
+      const sp = document.createElement("span");
+      sp.textContent = rawVal;
+      nextAutoBox.append(ic, sp);
     }
   }
 }
