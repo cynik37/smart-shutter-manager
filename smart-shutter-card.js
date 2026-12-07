@@ -303,13 +303,20 @@ class SmartShutterCard extends HTMLElement {
       const posChanged = oldPos !== newPos && newPos !== undefined;
 
       if (isPhysicalAction && (stateChanged || posChanged)) {
-        this._setModeKey("manual");
+        const curPos = Math.round(
+          this._currentAnimPos ??
+          oldPos ??
+          (oldState.state === "closed" ? 0 : 100)
+        );
 
-        if (newState.state === "opening") {
+        if (newState.state === "opening" && curPos < 100) {
+          this._setModeKey("manual");
           this._startLocalMovement("opening", 100);
-        } else if (newState.state === "closing") {
+        } else if (newState.state === "closing" && curPos > 0) {
+          this._setModeKey("manual");
           this._startLocalMovement("closing", 0);
         } else if (posChanged) {
+          this._setModeKey("manual");
           this._localMoving = null;
           this._localTarget = null;
           if (this._moveTimer) clearTimeout(this._moveTimer);
@@ -335,18 +342,30 @@ class SmartShutterCard extends HTMLElement {
         const ents = Array.isArray(rawEnts) ? rawEnts : [rawEnts];
         if (!ents.includes(this._config.entity)) return;
 
+        const cover = this._hass?.states?.[this._config.entity];
+        const cur = Math.round(
+          this._currentAnimPos ??
+          cover?.attributes?.current_position ??
+          (cover?.state === "closed" ? 0 : 100)
+        );
+
         if (d.service === "open_cover") {
           this._setModeKey("day");
-          this._startLocalMovement("opening", 100);
+          // N'anime pas et n'affiche pas Stop si le volet est déjà ouvert à 100 %
+          if (cur < 100) {
+            this._startLocalMovement("opening", 100);
+          }
         } else if (d.service === "close_cover") {
           this._setModeKey("night");
-          this._startLocalMovement("closing", 0);
+          // N'anime pas et n'affiche pas Stop si le volet est déjà fermé à 0 %
+          if (cur > 0) {
+            this._startLocalMovement("closing", 0);
+          }
         } else if (d.service === "set_cover_position" && sd.position !== undefined) {
           const pos = Number(sd.position);
-          const cur = Number(this._hass.states[this._config.entity]?.attributes?.current_position ?? 0);
           this._setModeKey(pos === 0 ? "night" : pos === 100 ? "day" : "manual");
           if (pos !== cur) {
-            this._startLocalMovement(Math.max(pos, cur) === pos ? "opening" : "closing", pos);
+            this._startLocalMovement(pos > cur ? "opening" : "closing", pos);
           }
         }
       }, "call_service").catch(() => {});
@@ -354,6 +373,7 @@ class SmartShutterCard extends HTMLElement {
 
     this._updateView();
   }
+
   _render() {
     const root = this.shadowRoot;
     root.textContent = "";
@@ -431,15 +451,31 @@ class SmartShutterCard extends HTMLElement {
     const actionBtn = this.shadowRoot.getElementById("actionBtn");
 
     iconBtn.addEventListener("click", () => {
-      if (this._isCoverLocked()) {
-        this._haptic("warning");
-        return;
-      }
+      if (this._isCoverLocked()) return;
+
+      const cover = this._hass?.states?.[this._config.entity];
+      const curPos = Math.round(
+        this._currentAnimPos ??
+        cover?.attributes?.current_position ??
+        (cover?.state === "closed" ? 0 : 100)
+      );
+
       this._haptic("medium");
-      this._setModeKey("night");
-      this._startLocalMovement("closing", 0);
-      if (this._config.entity !== "cover.demo_shutter") {
-        this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
+
+      // Si le volet est fermé (0 %), un clic sur l'icône l'ouvre (100 %)
+      if (curPos === 0) {
+        this._setModeKey("day");
+        this._startLocalMovement("opening", 100);
+        if (this._config.entity !== "cover.demo_shutter") {
+          this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
+        }
+      } else {
+        // Sinon (ouvert ou intermédiaire), un clic sur l'icône le ferme (0 %)
+        this._setModeKey("night");
+        this._startLocalMovement("closing", 0);
+        if (this._config.entity !== "cover.demo_shutter") {
+          this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
+        }
       }
     });
 
@@ -504,10 +540,7 @@ class SmartShutterCard extends HTMLElement {
     };
 
     const onStart = (e) => {
-      if (this._isCoverLocked()) {
-        this._haptic("warning");
-        return;
-      }
+      if (this._isCoverLocked()) return;
       this._dragging = true;
       this._lastHapticStep = null;
       this._lastHapticPct = null;
@@ -523,29 +556,36 @@ class SmartShutterCard extends HTMLElement {
     const onEnd = () => {
       if (!this._dragging) return;
       this._dragging = false;
-      this._haptic("medium");
 
+      const cover = this._hass?.states?.[this._config.entity];
       const targetPos = this._dragPercent;
-      const curPos = Math.round(this._currentAnimPos ?? 0);
+      const curPos = Math.round(
+        this._currentAnimPos ??
+        cover?.attributes?.current_position ??
+        (cover?.state === "closed" ? 0 : 100)
+      );
 
-      this._setModeKey(targetPos === 0 ? "night" : targetPos === 100 ? "day" : "manual");
-
-      if (targetPos !== curPos) {
-        this._startLocalMovement(targetPos > curPos ? "opening" : "closing", targetPos);
-        if (this._config.entity !== "cover.demo_shutter") {
-          if (targetPos === 100) {
-            this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
-          } else if (targetPos === 0) {
-            this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
-          } else {
-            this._hass.callService("cover", "set_cover_position", {
-              entity_id: this._config.entity,
-              position: targetPos,
-            });
-          }
-        }
-      } else {
+      // Si le volet est déjà à la position demandée (ex: fermé à 0% -> 0%, ou ouvert à 100% -> 100%), rien ne se passe
+      if (targetPos === curPos) {
         this._updateView();
+        return;
+      }
+
+      this._haptic("medium");
+      this._setModeKey(targetPos === 0 ? "night" : targetPos === 100 ? "day" : "manual");
+      this._startLocalMovement(targetPos > curPos ? "opening" : "closing", targetPos);
+
+      if (this._config.entity !== "cover.demo_shutter") {
+        if (targetPos === 100) {
+          this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
+        } else if (targetPos === 0) {
+          this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
+        } else {
+          this._hass.callService("cover", "set_cover_position", {
+            entity_id: this._config.entity,
+            position: targetPos,
+          });
+        }
       }
     };
 
@@ -557,6 +597,7 @@ class SmartShutterCard extends HTMLElement {
     win.addEventListener("touchmove", onMove, { passive: false });
     win.addEventListener("touchend", onEnd);
   }
+
   _startLocalMovement(direction, targetPos) {
     this._localMoving = direction;
     this._localTarget = targetPos;
