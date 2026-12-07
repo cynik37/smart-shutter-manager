@@ -472,14 +472,29 @@ class SmartShutterCard extends HTMLElement {
       const rect = win.getBoundingClientRect();
       const clientY = e.touches ? e.touches[0].clientY : e.clientY;
       const ratio = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
-      const pct = Math.round((1 - ratio) * 100);
+      let pct = Math.round((1 - ratio) * 100);
 
-      // Retour haptique cranté tous les 5% ou sur les positions clés (0%, 100%, persienne)
+      // Aimantation à ±2 % autour de la position Persienne
+      const persiennePos = Number(this._config.persienne_position ?? 15);
+      if (Math.abs(pct - persiennePos) <= 2) {
+        pct = persiennePos;
+      }
+
+      // Retour haptique cranté tous les 5 % ou sur les positions clés (0 %, 100 %, Persienne)
       const step = Math.floor(pct / 5);
-      const isKeyPos = pct === 0 || pct === 100 || pct === this._config.persienne_position;
+      const isPersienne = pct === persiennePos;
+      const isEnd = pct === 0 || pct === 100;
 
-      if (step !== this._lastHapticStep || (isKeyPos && this._lastHapticPct !== pct)) {
-        this._haptic(isKeyPos ? "light" : "selection");
+      if (isPersienne && this._lastHapticPct !== pct) {
+        this._haptic("medium"); // Cran plus marqué lors de l'aimantation sur Persienne
+        this._lastHapticStep = step;
+        this._lastHapticPct = pct;
+      } else if (isEnd && this._lastHapticPct !== pct) {
+        this._haptic("light");
+        this._lastHapticStep = step;
+        this._lastHapticPct = pct;
+      } else if (!isPersienne && !isEnd && step !== this._lastHapticStep) {
+        this._haptic("selection");
         this._lastHapticStep = step;
         this._lastHapticPct = pct;
       }
@@ -587,6 +602,7 @@ class SmartShutterCard extends HTMLElement {
     const nameTxt = this.shadowRoot.getElementById("nameTxt");
     const stateTxt = this.shadowRoot.getElementById("stateTxt");
     const actionIcon = this.shadowRoot.getElementById("actionIcon");
+    const winBox = this.shadowRoot.getElementById("winBox");
     const slatsBox = this.shadowRoot.getElementById("slatsBox");
     const handleBox = this.shadowRoot.getElementById("handleBox");
     const modeTxt = this.shadowRoot.getElementById("modeTxt");
@@ -594,6 +610,12 @@ class SmartShutterCard extends HTMLElement {
 
     const isDemo = this._config.entity === "cover.demo_shutter";
     if (card) card.classList.toggle("demo", isDemo);
+
+    // Positionnement du trait pointillé Persienne
+    const persiennePos = Number(this._config.persienne_position ?? 15);
+    if (winBox) {
+      winBox.style.backgroundPosition = `0 ${100 - persiennePos}%`;
+    }
 
     const cover = this._hass?.states?.[this._config.entity];
     const locked = this._isCoverLocked();
@@ -628,7 +650,7 @@ class SmartShutterCard extends HTMLElement {
       stateTxt.textContent = `${this._t("closing")} (${pos}%)`;
     } else if (pos === 0) {
       stateTxt.textContent = this._t("closed");
-    } else if (pos <= this._config.persienne_position) {
+    } else if (pos <= persiennePos) {
       stateTxt.textContent = `${this._t("persienne")} (${pos}%)`;
     } else if (pos === 100) {
       stateTxt.textContent = this._t("open");
@@ -643,7 +665,7 @@ class SmartShutterCard extends HTMLElement {
       actionIcon.setAttribute("icon", "mdi:lock");
       actionIcon.style.color = "var(--error-color, #f44336)";
     } else {
-      actionIcon.setAttribute("icon", "mdi:lock-open-variant-outline");
+      actionIcon.setAttribute("icon", "mdi:lock-open-outline");
       actionIcon.style.color = "var(--secondary-text-color)";
     }
 
