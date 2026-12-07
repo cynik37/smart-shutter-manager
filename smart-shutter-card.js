@@ -619,6 +619,22 @@ class SmartShutterCard extends HTMLElement {
 
     const cover = this._hass?.states?.[this._config.entity];
     const locked = this._isCoverLocked();
+
+        // Aspect grisé et curseur par défaut lorsque le volet est verrouillé
+    if (winBox) {
+      winBox.style.cursor = locked ? "default" : "ns-resize";
+    }
+    if (iconBtn) {
+      iconBtn.style.cursor = locked ? "default" : "pointer";
+      iconBtn.style.opacity = locked ? "0.45" : "1";
+    }
+    if (handleBox) {
+      handleBox.style.backgroundColor = locked
+        ? "var(--disabled-text-color, var(--secondary-text-color))"
+        : "var(--primary-text-color)";
+      handleBox.style.opacity = locked ? "0.45" : "1";
+    }
+    
     const coverState = cover?.state || "open";
     const mvt = coverState === "opening" || coverState === "closing" ? coverState : this._localMoving;
 
