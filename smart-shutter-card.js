@@ -644,21 +644,27 @@ class SmartShutterCard extends HTMLElement {
     nameTxt.textContent = this._config.name || cover?.attributes?.friendly_name || this._t("default_name");
     mainIcon.setAttribute("icon", this._config.icon || "mdi:window-shutter");
 
+    // Texte d'état : Ouverture en vert, Fermeture en orange, sinon couleur par défaut
     if (mvt === "opening") {
       stateTxt.textContent = `${this._t("opening")} (${pos}%)`;
+      stateTxt.style.color = "var(--success-color, #4caf50)";
     } else if (mvt === "closing") {
       stateTxt.textContent = `${this._t("closing")} (${pos}%)`;
-    } else if (pos === 0) {
-      stateTxt.textContent = this._t("closed");
-    } else if (pos <= persiennePos) {
-      stateTxt.textContent = `${this._t("persienne")} (${pos}%)`;
-    } else if (pos === 100) {
-      stateTxt.textContent = this._t("open");
+      stateTxt.style.color = "var(--warning-color, #ff9800)";
     } else {
-      stateTxt.textContent = `${pos}%`;
+      stateTxt.style.color = "var(--primary-text-color)";
+      if (pos === 0) {
+        stateTxt.textContent = this._t("closed");
+      } else if (pos <= persiennePos) {
+        stateTxt.textContent = `${this._t("persienne")} (${pos}%)`;
+      } else if (pos === 100) {
+        stateTxt.textContent = this._t("open");
+      } else {
+        stateTxt.textContent = `${pos}%`;
+      }
     }
 
-    // Icône Stop / Cadenas (verrouillé en orange)
+    // Icône Stop (rouge) / Cadenas verrouillé (orange) / Cadenas déverrouillé
     if (mvt === "opening" || mvt === "closing") {
       actionIcon.setAttribute("icon", "mdi:stop");
       actionIcon.style.color = "var(--error-color, #f44336)";
@@ -666,9 +672,10 @@ class SmartShutterCard extends HTMLElement {
       actionIcon.setAttribute("icon", "mdi:lock");
       actionIcon.style.color = "var(--warning-color, #ff9800)";
     } else {
-      actionIcon.setAttribute("icon", "mdi:lock-open");
+      actionIcon.setAttribute("icon", "mdi:lock-open-outline");
       actionIcon.style.color = "var(--secondary-text-color)";
     }
+
 
 
     const closedPct = 100 - pos;
