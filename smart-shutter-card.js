@@ -598,6 +598,7 @@ class SmartShutterCard extends HTMLElement {
     if (!this.shadowRoot || !this._config) return;
 
     const card = this.shadowRoot.querySelector("ha-card");
+    const iconBtn = this.shadowRoot.getElementById("iconBtn");
     const mainIcon = this.shadowRoot.getElementById("mainIcon");
     const nameTxt = this.shadowRoot.getElementById("nameTxt");
     const stateTxt = this.shadowRoot.getElementById("stateTxt");
@@ -619,8 +620,10 @@ class SmartShutterCard extends HTMLElement {
 
     const cover = this._hass?.states?.[this._config.entity];
     const locked = this._isCoverLocked();
+    const coverState = cover?.state || "open";
+    const mvt = coverState === "opening" || coverState === "closing" ? coverState : this._localMoving;
 
-        // Aspect grisé et curseur par défaut lorsque le volet est verrouillé
+    // Aspect grisé et curseur par défaut lorsque le volet est verrouillé
     if (winBox) {
       winBox.style.cursor = locked ? "default" : "ns-resize";
     }
@@ -634,9 +637,6 @@ class SmartShutterCard extends HTMLElement {
         : "var(--primary-text-color)";
       handleBox.style.opacity = locked ? "0.45" : "1";
     }
-    
-    const coverState = cover?.state || "open";
-    const mvt = coverState === "opening" || coverState === "closing" ? coverState : this._localMoving;
 
     let pos = 100;
     if (this._dragging) {
@@ -660,7 +660,7 @@ class SmartShutterCard extends HTMLElement {
     nameTxt.textContent = this._config.name || cover?.attributes?.friendly_name || this._t("default_name");
     mainIcon.setAttribute("icon", this._config.icon || "mdi:window-shutter");
 
-    // Texte d'état : Ouverture en vert, Fermeture en orange, sinon couleur par défaut
+    // Texte d'état : Ouverture en vert, Fermeture en orange
     if (mvt === "opening") {
       stateTxt.textContent = `${this._t("opening")} (${pos}%)`;
       stateTxt.style.color = "var(--success-color, #4caf50)";
@@ -692,8 +692,6 @@ class SmartShutterCard extends HTMLElement {
       actionIcon.style.color = "var(--secondary-text-color)";
     }
 
-
-
     const closedPct = 100 - pos;
     slatsBox.style.height = `${closedPct}%`;
     slatsBox.classList.toggle("closed", pos === 0);
@@ -721,7 +719,7 @@ class SmartShutterCard extends HTMLElement {
       const attrs = nextSt.attributes || {};
       const dirHint = `${rawVal} ${attrs.action || ""} ${attrs.direction || ""} ${attrs.friendly_name || ""}`.toLowerCase();
 
-      let arrowIcon = attrs.icon || "mdi:clock";
+      let arrowIcon = attrs.icon || "mdi:clock-outline";
       if (dirHint.includes("open") || dirHint.includes("ouvr") || dirHint.includes("up") || dirHint.includes("mont") || dirHint.includes("day") || dirHint.includes("jour") || dirHint.includes("↑")) {
         arrowIcon = "mdi:arrow-up";
       } else if (dirHint.includes("clos") || dirHint.includes("ferm") || dirHint.includes("down") || dirHint.includes("desc") || dirHint.includes("night") || dirHint.includes("nuit") || dirHint.includes("↓")) {
@@ -745,3 +743,4 @@ window.customCards.push({
   name: "Smart Shutter Card",
   description: "Interactive roller shutter card with local movement tracking, lock, and haptic feedback.",
 });
+
