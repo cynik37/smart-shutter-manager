@@ -99,7 +99,7 @@ const TRANSLATIONS = {
     err_entity: "Seleziona un'entità tapparella (cover).",
     cfg_persienne: "Posizione ventilazione",
     cfg_travel_time: "Tempo di corsa completo",
-    cfg_next_auto: "Entità prossima automatización (opzionale)",
+    cfg_next_auto: "Entità prossima automatizzazione (opzionale)",
   },
 };
 
@@ -486,7 +486,7 @@ class SmartShutterCard extends HTMLElement {
       const isEnd = pct === 0 || pct === 100;
 
       if (isPersienne && this._lastHapticPct !== pct) {
-        this._haptic("medium"); // Cran plus marqué lors de l'aimantation sur Persienne
+        this._haptic("medium");
         this._lastHapticStep = step;
         this._lastHapticPct = pct;
       } else if (isEnd && this._lastHapticPct !== pct) {
@@ -743,4 +743,3 @@ window.customCards.push({
   name: "Smart Shutter Card",
   description: "Interactive roller shutter card with local movement tracking, lock, and haptic feedback.",
 });
-
