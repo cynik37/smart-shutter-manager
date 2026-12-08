@@ -587,7 +587,6 @@ set hass(hass)
     } else if (this._localMoving && this._currentAnimPos !== null) {
       pos = Math.round(this._currentAnimPos);
     } else if (cover?.attributes?.current_position !== undefined) {
-      // Priorité à la position réelle renvoyée par Home Assistant / Overkiz
       pos = Number(cover.attributes.current_position);
       this._currentAnimPos = pos;
       this._settledTarget = null;
@@ -634,7 +633,7 @@ set hass(hass)
       actionIcon.setAttribute("icon", "mdi:lock");
       actionIcon.style.color = "var(--warning-color, #ff9800)";
     } else {
-      actionIcon.setAttribute("icon", "mdi:lock-open");
+      actionIcon.setAttribute("icon", "mdi:lock-open-outline");
       actionIcon.style.color = "var(--secondary-text-color)";
     }
 
@@ -648,7 +647,6 @@ set hass(hass)
     const modeKey = this._getModeKey(pos);
     modeTxt.textContent = `${this._t("mode")}: ${this._t(modeKey)}`;
 
-    // Prochaine automatisation avec flèche (masqué si absent ou invalide)
     // Prochaine automatisation avec flèche (masqué si verrouillé, absent ou invalide)
     nextAutoBox.textContent = "";
     const nextEntId = this._config.next_auto_entity;
