@@ -14,6 +14,7 @@ const TRANSLATIONS = {
     err_entity: "Please select a cover entity.",
     cfg_persienne: "Tilt / Ventilation position",
     cfg_travel_time: "Full travel time",
+    cfg_next_auto: "Next automation entity (optional)",
   },
   fr: {
     open: "Ouvert",
@@ -30,6 +31,7 @@ const TRANSLATIONS = {
     err_entity: "Veuillez sélectionner une entité volet (cover).",
     cfg_persienne: "Position Persienne",
     cfg_travel_time: "Temps de course complet",
+    cfg_next_auto: "Entité prochaine automatisation (optionnel)",
   },
   de: {
     open: "Geöffnet",
@@ -46,6 +48,7 @@ const TRANSLATIONS = {
     err_entity: "Bitte wählen Sie eine Rollladen-Entität aus.",
     cfg_persienne: "Lüftungsposition",
     cfg_travel_time: "Gesamtfahrzeit",
+    cfg_next_auto: "Nächste Automatisierung Entität (optional)",
   },
   nl: {
     open: "Open",
@@ -62,6 +65,7 @@ const TRANSLATIONS = {
     err_entity: "Selecteer een rolluik-entiteit (cover).",
     cfg_persienne: "Kierstand positie",
     cfg_travel_time: "Volledige looptijd",
+    cfg_next_auto: "Volgende automatisering entiteit (optioneel)",
   },
   es: {
     open: "Abierto",
@@ -78,6 +82,7 @@ const TRANSLATIONS = {
     err_entity: "Por favor, seleccione una entidad de persiana (cover).",
     cfg_persienne: "Posición persiana (ventilación)",
     cfg_travel_time: "Tiempo de recorrido completo",
+    cfg_next_auto: "Entidad próxima automatización (opcional)",
   },
   it: {
     open: "Aperto",
@@ -94,8 +99,10 @@ const TRANSLATIONS = {
     err_entity: "Seleziona un'entità tapparella (cover).",
     cfg_persienne: "Posizione ventilazione",
     cfg_travel_time: "Tempo di corsa completo",
+    cfg_next_auto: "Entità prossima automatizzazione (opzionale)",
   },
 };
+
 class SmartShutterCard extends HTMLElement {
   constructor() {
     super();
@@ -105,6 +112,21 @@ class SmartShutterCard extends HTMLElement {
     this._localMoving = null;
     this._localTarget = null;
     this._moveTimer = null;
+    this._rafId = null;
+    this._currentAnimPos = null;
+    this._animTarget = null;
+    this._settledTarget = null;
+    this._lastHapticStep = null;
+    this._lastHapticPct = null;
+  }
+
+  _haptic(type = "light") {
+    const event = new Event("haptic", {
+      bubbles: true,
+      composed: true,
+    });
+    event.detail = type;
+    this.dispatchEvent(event);
   }
 
   _t(key) {
@@ -130,10 +152,12 @@ class SmartShutterCard extends HTMLElement {
         { name: "icon", selector: { icon: {} } },
         { name: "persienne_position", default: 15, selector: { number: { min: 1, max: 50, step: 1, unit_of_measurement: "%", mode: "slider" } } },
         { name: "travel_time", default: 18, selector: { number: { min: 5, max: 120, step: 1, unit_of_measurement: "s", mode: "box" } } },
+        { name: "next_auto_entity", selector: { entity: {} } },
       ],
       computeLabel: (schema) => {
         if (schema.name === "persienne_position") return dict.cfg_persienne || TRANSLATIONS.en.cfg_persienne;
         if (schema.name === "travel_time") return dict.cfg_travel_time || TRANSLATIONS.en.cfg_travel_time;
+        if (schema.name === "next_auto_entity") return dict.cfg_next_auto || TRANSLATIONS.en.cfg_next_auto;
         return undefined;
       },
     };
@@ -248,12 +272,92 @@ class SmartShutterCard extends HTMLElement {
       }
     }
   }
-
   set hass(hass) {
+    const oldHass = this._hass;
     this._hass = hass;
     if (!this._config || !hass) return;
     this._ensureServerEntities();
 
+    const entityId = this._config.entity;
+    const oldState = oldHass?.states?.[entityId];
+    const newState = hass.states?.[entityId];
+
+    // 1. Écoute des remontées d'état réelles (Overkiz, Zigbee, Shelly, bouton mural...)
+    if (
+      oldState &&
+      newState &&
+      oldState !== newState &&
+      oldState.state !== "unavailable" &&
+      oldState.state !== "unknown" &&
+      newState.state !== "unavailable" &&
+      newState.state !== "unknown"
+    ) {
+      const oldPos = oldState.attributes?.current_position;
+      const newPos = newState.attributes?.current_position;
+      const stateChanged = oldState.state !== newState.state;
+      const posChanged = oldPos !== newPos && newPos !== undefined;
+
+      if (stateChanged || posChanged) {
+        const isPhysicalAction =
+          newState.context?.user_id === null &&
+          newState.context?.parent_id === null;
+
+        const displayedPos = Math.round(
+          this._settledTarget ??
+          this._currentAnimPos ??
+          oldPos ??
+          (oldState.state === "closed" ? 0 : 100)
+        );
+
+        // A. Le moteur signale explicitement qu'il démarre un mouvement physique : durée normale
+        if (isPhysicalAction && newState.state === "opening") {
+          this._settledTarget = null;
+          this._setModeKey("manual");
+          if (displayedPos < 100) {
+            this._startLocalMovement("opening", 100);
+          }
+        } else if (isPhysicalAction && newState.state === "closing") {
+          this._settledTarget = null;
+          this._setModeKey("manual");
+          if (displayedPos > 0) {
+            this._startLocalMovement("closing", 0);
+          }
+        } 
+        // B. Le moteur remonte une nouvelle position ou la position réelle après un Stop
+        else if (newState.state !== "opening" && newState.state !== "closing") {
+          const realPos = newPos !== undefined
+            ? Number(newPos)
+            : (newState.state === "closed" ? 0 : 100);
+
+          this._settledTarget = null;
+
+          if (realPos === 0 || newState.state === "closed") {
+            this._setModeKey("night");
+          } else if (realPos === 100) {
+            this._setModeKey("day");
+          } else if (isPhysicalAction) {
+            this._setModeKey("manual");
+          }
+
+          // Si la position réelle diffère de la position théorique affichée, rattrapage doux en 800 ms
+          if (displayedPos !== realPos) {
+            const dir = realPos > displayedPos ? "opening" : "closing";
+            this._startLocalMovement(dir, realPos, 800);
+          } else {
+            this._localMoving = null;
+            this._localTarget = null;
+            if (this._moveTimer) clearTimeout(this._moveTimer);
+            if (this._rafId) {
+              cancelAnimationFrame(this._rafId);
+              this._rafId = null;
+            }
+            this._currentAnimPos = realPos;
+          }
+        }
+      }
+    }
+
+    // 2. Écoute des commandes lancées depuis Home Assistant (interface ou automatisations)
     if (!this._subscribed && hass.connection) {
       this._subscribed = true;
       hass.connection.subscribeEvents((ev) => {
@@ -265,24 +369,40 @@ class SmartShutterCard extends HTMLElement {
         const ents = Array.isArray(rawEnts) ? rawEnts : [rawEnts];
         if (!ents.includes(this._config.entity)) return;
 
+        const cover = this._hass?.states?.[this._config.entity];
+        const cur = Math.round(
+          this._settledTarget ??
+          this._currentAnimPos ??
+          cover?.attributes?.current_position ??
+          (cover?.state === "closed" ? 0 : 100)
+        );
+
         if (d.service === "open_cover") {
+          this._settledTarget = null;
           this._setModeKey("day");
-          this._startLocalMovement("opening", 100);
+          if (cur < 100) {
+            this._startLocalMovement("opening", 100);
+          }
         } else if (d.service === "close_cover") {
+          this._settledTarget = null;
           this._setModeKey("night");
-          this._startLocalMovement("closing", 0);
+          if (cur > 0) {
+            this._startLocalMovement("closing", 0);
+          }
         } else if (d.service === "set_cover_position" && sd.position !== undefined) {
+          this._settledTarget = null;
           const pos = Number(sd.position);
-          const cur = Number(this._hass.states[this._config.entity]?.attributes?.current_position ?? 0);
           this._setModeKey(pos === 0 ? "night" : pos === 100 ? "day" : "manual");
           if (pos !== cur) {
-            this._startLocalMovement(Math.max(pos, cur) === pos ? "opening" : "closing", pos);
+            this._startLocalMovement(pos > cur ? "opening" : "closing", pos);
           }
         }
       }, "call_service").catch(() => {});
     }
+
     this._updateView();
   }
+
   _render() {
     const root = this.shadowRoot;
     root.textContent = "";
@@ -320,7 +440,7 @@ class SmartShutterCard extends HTMLElement {
       }
       .slats { position: absolute; inset: 0; background-image: repeating-linear-gradient(to bottom, var(--primary-text-color) 0px, var(--primary-text-color) 6px, transparent 6px, transparent 8px); opacity: 0.85; pointer-events: none; }
       .slats.closed { background-image: repeating-linear-gradient(to bottom, var(--primary-text-color) 0px, var(--primary-text-color) 6px, transparent 6px, transparent 7px); opacity: 0.90; }
-      .handle { position: absolute; left: 50%; width: 44px; height: 5px; border-radius: 99px; background-color: var(--primary-text-color); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35); pointer-events: none; }
+      .handle { position: absolute; left: 50%; transform: translateX(-50%); width: 44px; height: 5px; border-radius: 99px; background-color: var(--primary-text-color); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35); pointer-events: none; }
       .footer { position: absolute; bottom: 5px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-style: italic; font-weight: 500; color: var(--secondary-text-color); opacity: 0.65; pointer-events: none; }
       .next-auto { display: inline-flex; align-items: center; gap: 2px; }
       .next-auto ha-icon { --mdc-icon-size: 13px; width: 13px; height: 13px; }
@@ -360,14 +480,35 @@ class SmartShutterCard extends HTMLElement {
     const actionBtn = this.shadowRoot.getElementById("actionBtn");
 
     iconBtn.addEventListener("click", () => {
-      if (this._isLocked) return;
-      this._setModeKey("night");
-      this._startLocalMovement("closing", 0);
-      this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
+      if (this._isCoverLocked()) return;
+
+      const cover = this._hass?.states?.[this._config.entity];
+      const curPos = Math.round(
+        this._currentAnimPos ??
+        cover?.attributes?.current_position ??
+        (cover?.state === "closed" ? 0 : 100)
+      );
+
+      this._haptic("medium");
+
+      if (curPos === 0) {
+        this._setModeKey("day");
+        this._startLocalMovement("opening", 100);
+        if (this._config.entity !== "cover.demo_shutter") {
+          this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
+        }
+      } else {
+        this._setModeKey("night");
+        this._startLocalMovement("closing", 0);
+        if (this._config.entity !== "cover.demo_shutter") {
+          this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
+        }
+      }
     });
 
     actionBtn.addEventListener("click", () => {
-      const cover = this._hass.states[this._config.entity];
+      this._haptic("medium");
+      const cover = this._hass?.states?.[this._config.entity];
       const coverState = cover?.state;
       const mvt = coverState === "opening" || coverState === "closing" ? coverState : this._localMoving;
       if (mvt === "opening" || mvt === "closing") {
@@ -381,7 +522,9 @@ class SmartShutterCard extends HTMLElement {
         this._animTarget = null;
         this._settledTarget = Math.round(this._currentAnimPos ?? 0);
         this._setModeKey("manual");
-        this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity });
+        if (this._config.entity !== "cover.demo_shutter") {
+          this._hass.callService("cover", "stop_cover", { entity_id: this._config.entity });
+        }
         this._updateView();
       } else {
         this._toggleCoverLock();
@@ -392,253 +535,282 @@ class SmartShutterCard extends HTMLElement {
       const rect = win.getBoundingClientRect();
       const clientY = e.touches ? e.touches[0].clientY : e.clientY;
       const ratio = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
-      const rawPercent = Math.round((1 - ratio) * 100);
-      this._dragPercent = rawPercent;
-      this._applyVisualPosition(rawPercent, true, rawPercent === 0);
+      let pct = Math.round((1 - ratio) * 100);
+
+      const persiennePos = Number(this._config.persienne_position ?? 15);
+      if (Math.abs(pct - persiennePos) <= 2) {
+        pct = persiennePos;
+      }
+
+      const step = Math.floor(pct / 5);
+      const isPersienne = pct === persiennePos;
+      const isEnd = pct === 0 || pct === 100;
+
+      if (isPersienne && this._lastHapticPct !== pct) {
+        this._haptic("medium");
+        this._lastHapticStep = step;
+        this._lastHapticPct = pct;
+      } else if (isEnd && this._lastHapticPct !== pct) {
+        this._haptic("light");
+        this._lastHapticStep = step;
+        this._lastHapticPct = pct;
+      } else if (!isPersienne && !isEnd && step !== this._lastHapticStep) {
+        this._haptic("selection");
+        this._lastHapticStep = step;
+        this._lastHapticPct = pct;
+      }
+
+      this._dragPercent = pct;
+      this._updateView();
     };
 
-    const onStart = (e) => { if (!this._isLocked) { this._dragging = true; updateDragFromEvent(e); } };
-    const onMove = (e) => { if (this._dragging) { e.preventDefault(); updateDragFromEvent(e); } };
+    const onStart = (e) => {
+      if (this._isCoverLocked()) return;
+      this._dragging = true;
+      this._lastHapticStep = null;
+      this._lastHapticPct = null;
+      updateDragFromEvent(e);
+    };
+
+    const onMove = (e) => {
+      if (!this._dragging) return;
+      if (e.cancelable) e.preventDefault();
+      updateDragFromEvent(e);
+    };
+
     const onEnd = () => {
       if (!this._dragging) return;
       this._dragging = false;
-      this._justReleased = true;
-      const p = this._dragPercent;
-      const persienne = Number(this._config.persienne_position ?? 15);
-      const cover = this._hass.states[this._config.entity];
-      const curPos = Number(cover?.attributes?.current_position ?? 0);
 
-      if (Math.max(p, 98) === p) {
-        this._setModeKey("day");
-        if (curPos !== 100) this._startLocalMovement("opening", 100);
-        this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
-      } else if (p === 0) {
-        this._setModeKey("night");
-        if (curPos !== 0) this._startLocalMovement("closing", 0);
-        this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
-      } else {
-        const finalPos = Math.max(p, persienne);
-        this._setModeKey("manual");
-        if (finalPos !== curPos) {
-          this._startLocalMovement(Math.max(finalPos, curPos) === finalPos ? "opening" : "closing", finalPos);
+      const cover = this._hass?.states?.[this._config.entity];
+      const targetPos = this._dragPercent;
+      const curPos = Math.round(
+        this._currentAnimPos ??
+        cover?.attributes?.current_position ??
+        (cover?.state === "closed" ? 0 : 100)
+      );
+
+      if (targetPos === curPos) {
+        this._updateView();
+        return;
+      }
+
+      this._haptic("medium");
+      this._setModeKey(targetPos === 0 ? "night" : targetPos === 100 ? "day" : "manual");
+      this._startLocalMovement(targetPos > curPos ? "opening" : "closing", targetPos);
+
+      if (this._config.entity !== "cover.demo_shutter") {
+        if (targetPos === 100) {
+          this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
+        } else if (targetPos === 0) {
+          this._hass.callService("cover", "close_cover", { entity_id: this._config.entity });
+        } else {
+          this._hass.callService("cover", "set_cover_position", {
+            entity_id: this._config.entity,
+            position: targetPos,
+          });
         }
-        this._hass.callService("cover", "set_cover_position", { entity_id: this._config.entity, position: finalPos });
       }
     };
 
-    win.addEventListener("pointerdown", onStart);
-    window.addEventListener("pointermove", onMove, { passive: false });
-    window.addEventListener("pointerup", onEnd);
-  }
+    win.addEventListener("mousedown", onStart);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onEnd);
 
-  _startLocalMovement(dir, targetPos) {
-    this._localMoving = dir;
+    win.addEventListener("touchstart", onStart, { passive: true });
+    win.addEventListener("touchmove", onMove, { passive: false });
+    win.addEventListener("touchend", onEnd);
+  }
+  _startLocalMovement(direction, targetPos, customDurationMs = null) {
+    this._localMoving = direction;
     this._localTarget = targetPos;
-    this._settledTarget = targetPos;
+    this._settledTarget = null;
+
     if (this._moveTimer) clearTimeout(this._moveTimer);
-    const cover = this._hass?.states?.[this._config.entity];
-    const curPos = Number(cover?.attributes?.current_position ?? 0);
-    const travel = Number(this._config.travel_time ?? 18);
-    const durationMs = Math.max(Math.round((Math.abs(targetPos - curPos) / 100) * travel * 1000), 500);
-    this._moveTimer = setTimeout(() => { this._localMoving = null; this._localTarget = null; this._updateView(); }, durationMs);
-    this._updateView();
-  }
-
-  _applyVisualPosition(openPercent, isDragging, isClosedZero) {
-    const persienne = Number(this._config.persienne_position ?? 15);
-    const span = Math.max(100 - persienne, 1);
-    const closedVisual = isDragging
-      ? Math.min(Math.max(100 - openPercent, 0), 100)
-      : Math.min(Math.max(((100 - openPercent) / span) * 100, 0), 100);
-
-    const slats = this.shadowRoot.getElementById("slatsBox");
-    const handle = this.shadowRoot.getElementById("handleBox");
-
-    slats.classList.toggle("closed", isClosedZero && !isDragging);
-    slats.style.opacity = isDragging ? "0.35" : isClosedZero ? "0.90" : "0.85";
-    slats.style.transition = "none";
-    slats.style.clipPath = `inset(0 0 ${100 - closedVisual}% 0)`;
-
-    handle.style.opacity = isDragging ? "0.5" : "1";
-    handle.style.transition = "none";
-    handle.style.top = `${closedVisual}%`;
-    handle.style.transform = `translate(-50%, -${closedVisual}%)`;
-  }
-
-  _animateTo(fromPos, toPos, durationSec, isClosedZeroAtEnd) {
-    if (this._rafId) cancelAnimationFrame(this._rafId);
-    this._animTarget = toPos;
-
-    if (durationSec === 0 || fromPos === toPos) {
-      this._currentAnimPos = toPos;
-      this._applyVisualPosition(toPos, false, isClosedZeroAtEnd);
-      return;
+    if (this._rafId) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
     }
 
+    const startPos = this._currentAnimPos ?? (direction === "opening" ? 0 : 100);
+    const distance = Math.abs(targetPos - startPos);
+    const fullTimeMs = (this._config.travel_time || 18) * 1000;
+    const durationMs = customDurationMs !== null
+      ? customDurationMs
+      : Math.max(400, (distance / 100) * fullTimeMs);
     const startTime = performance.now();
-    const durationMs = durationSec * 1000;
 
     const step = (now) => {
-      if (this._dragging) {
-        this._rafId = null;
-        this._animTarget = null;
-        return;
-      }
-      const elapsed = Math.max(now - startTime, 0);
+      const elapsed = now - startTime;
       const progress = Math.min(elapsed / durationMs, 1);
-      this._currentAnimPos = fromPos + (toPos - fromPos) * progress;
-      const done = progress === 1;
-      this._applyVisualPosition(this._currentAnimPos, false, done && isClosedZeroAtEnd);
+      // Lissage doux en fin de rattrapage rapide (ease-out) si customDurationMs est utilisé
+      const easedProgress = customDurationMs !== null
+        ? 1 - Math.pow(1 - progress, 2)
+        : progress;
 
-      if (!done) {
+      this._currentAnimPos = startPos + (targetPos - startPos) * easedProgress;
+      this._updateView();
+
+      if (progress < 1 && this._localMoving) {
         this._rafId = requestAnimationFrame(step);
       } else {
         this._rafId = null;
-        this._currentAnimPos = toPos;
         this._localMoving = null;
         this._localTarget = null;
-        if (this._moveTimer) clearTimeout(this._moveTimer);
+        this._settledTarget = targetPos;
+        if (targetPos === 0) this._setModeKey("night");
+        else if (targetPos === 100) this._setModeKey("day");
         this._updateView();
       }
     };
 
     this._rafId = requestAnimationFrame(step);
   }
-  _computeLocalNextAuto(locked, modeKey, targetPos) {
-    if (locked) return { time: "", dir: "" };
-    const sun = this._hass.states["sun.sun"];
-    if (!sun) return { time: "", dir: "" };
-    const nextSetting = sun.attributes?.next_setting, nextRising = sun.attributes?.next_rising;
-    if (!nextSetting || !nextRising) return { time: "", dir: "" };
-
-    const dtSoir = new Date(new Date(nextSetting).getTime() + 15 * 60000);
-    const dtLever = new Date(new Date(nextRising).getTime() - 10 * 60000);
-    const fmt = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-
-    if (Math.max(dtSoir.getTime(), dtLever.getTime()) === dtSoir.getTime()) {
-      return targetPos !== 100 ? { time: fmt(dtLever), dir: "up" } : { time: "", dir: "" };
-    }
-    return targetPos !== 0 ? { time: fmt(dtSoir), dir: "down" } : { time: "", dir: "" };
-  }
 
   _updateView() {
-    if (!this._hass || !this._config) return;
+    if (!this.shadowRoot || !this._config) return;
+
+    const card = this.shadowRoot.querySelector("ha-card");
+    const iconBtn = this.shadowRoot.getElementById("iconBtn");
+    const mainIcon = this.shadowRoot.getElementById("mainIcon");
+    const nameTxt = this.shadowRoot.getElementById("nameTxt");
+    const stateTxt = this.shadowRoot.getElementById("stateTxt");
+    const actionIcon = this.shadowRoot.getElementById("actionIcon");
+    const winBox = this.shadowRoot.getElementById("winBox");
+    const slatsBox = this.shadowRoot.getElementById("slatsBox");
+    const handleBox = this.shadowRoot.getElementById("handleBox");
+    const modeTxt = this.shadowRoot.getElementById("modeTxt");
+    const nextAutoBox = this.shadowRoot.getElementById("nextAutoBox");
+
     const isDemo = this._config.entity === "cover.demo_shutter";
-    const cardEl = this.shadowRoot.querySelector("ha-card");
-    if (cardEl) cardEl.classList.toggle("demo", isDemo);
+    if (card) card.classList.toggle("demo", isDemo);
 
-    const cover = (!isDemo && this._hass.states[this._config.entity]) || {
-      state: "open",
-      attributes: { current_position: 45, friendly_name: this._t("demo_name"), icon: "mdi:sofa" },
-    };
+    const persiennePos = Number(this._config.persienne_position ?? 15);
+    if (winBox) {
+      winBox.style.backgroundPosition = `0 ${100 - persiennePos}%`;
+    }
 
+    const cover = this._hass?.states?.[this._config.entity];
     const locked = this._isCoverLocked();
-    this._isLocked = locked;
-    const coverState = cover.state;
-    const realPos = Number(cover.attributes.current_position ?? (coverState === "open" ? 100 : 0));
+    const coverState = cover?.state || "open";
+    const mvt = coverState === "opening" || coverState === "closing" ? coverState : this._localMoving;
 
-    if (this._currentAnimPos === undefined) {
-      this._currentAnimPos = realPos;
+    if (winBox) {
+      winBox.style.cursor = locked ? "default" : "ns-resize";
+    }
+    if (iconBtn) {
+      iconBtn.style.cursor = locked ? "default" : "pointer";
+      iconBtn.style.opacity = locked ? "0.45" : "1";
+    }
+    if (handleBox) {
+      handleBox.style.backgroundColor = locked
+        ? "var(--disabled-text-color, var(--secondary-text-color))"
+        : "var(--primary-text-color)";
+      handleBox.style.opacity = locked ? "0.45" : "1";
     }
 
-    if (this._settledTarget === undefined) {
-      this._settledTarget = realPos;
-      this._lastRealPos = realPos;
-    }     } else if (realPos !== this._lastRealPos) {
-      this._lastRealPos = realPos;
-      if (!this._localMoving && this._localTarget === null) {
-        const startVis = Math.round(this._currentAnimPos ?? this._settledTarget);
-        this._settledTarget = realPos;
-        const newPhysicalMode = realPos === 0 ? "night" : realPos === 100 ? "day" : "manual";
-        this._setModeKey(newPhysicalMode);
-        if (Math.abs(realPos - startVis) !== 0) {
-          this._syncingText = Math.max(realPos, startVis) === realPos ? "opening" : "closing";
-          if (this._syncTimer) clearTimeout(this._syncTimer);
-          this._syncTimer = setTimeout(() => {
-            this._syncingText = null;
-            this._updateView();
-          }, 1200);
-          this._animateTo(startVis, realPos, 1.2, realPos === 0);
-        }
-      }
-    }
-
-    if (this._localMoving && this._localTarget !== null && realPos === this._localTarget) {
-      this._localMoving = null;
-      this._localTarget = null;
-      if (this._moveTimer) clearTimeout(this._moveTimer);
-    }
-
-    const mvt = coverState === "opening" || coverState === "closing" ? coverState : (this._localMoving || "arret");
-    const moving = (mvt === "opening" || mvt === "closing") && !locked;
-
-    const inferredTarget = this._settledTarget;
-    const targetPos = locked ? realPos : Number(this._localTarget !== null ? this._localTarget : inferredTarget);
-    const persienne = Number(this._config.persienne_position ?? 15);
-    const travel = Number(this._config.travel_time ?? 18);
-
-    this.shadowRoot.getElementById("winBox").style.backgroundPosition = `0 ${100 - persienne}%`;
-    const mainIconEl = this.shadowRoot.getElementById("mainIcon");
-    const iconName = this._config.icon || cover.attributes.icon || "mdi:window-shutter";
-    mainIconEl.icon = iconName; mainIconEl.setAttribute("icon", iconName);
-    this.shadowRoot.getElementById("nameTxt").textContent = this._config.name || cover.attributes.friendly_name || this._config.entity;
-
-    const stateEl = this.shadowRoot.getElementById("stateTxt");
-    const textMvt = moving ? mvt : this._syncingText;
-    if (textMvt) {
-      stateEl.textContent = textMvt === "opening" ? this._t("opening") : this._t("closing");
-      stateEl.style.color = textMvt === "opening" ? "var(--success-color, #4cd964)" : "var(--warning-color, #ff9500)";
+    let pos = 100;
+    if (this._dragging) {
+      pos = this._dragPercent;
+    } else if (this._localMoving && this._currentAnimPos !== null) {
+      pos = Math.round(this._currentAnimPos);
+    } else if (this._settledTarget !== null) {
+      // Conserve la position théorique figée au moment du Stop tant qu'Overkiz n'a pas envoyé la position réelle
+      pos = this._settledTarget;
+      this._currentAnimPos = pos;
+    } else if (cover?.attributes?.current_position !== undefined) {
+      pos = Number(cover.attributes.current_position);
+      this._currentAnimPos = pos;
+    } else if (coverState === "closed") {
+      pos = 0;
+      this._currentAnimPos = 0;
     } else {
-      stateEl.style.color = "var(--primary-text-color)";
-      if (targetPos === 100) stateEl.textContent = this._t("open");
-      else if (targetPos === 0) stateEl.textContent = this._t("closed");
-      else if (Math.max(targetPos, persienne + 3) === persienne + 3) stateEl.textContent = this._t("persienne");
-      else stateEl.textContent = `${targetPos} %`;
+      pos = 100;
+      this._currentAnimPos = 100;
     }
 
-    const actionIcon = this.shadowRoot.getElementById("actionIcon"), actionBtn = this.shadowRoot.getElementById("actionBtn");
-    if (moving) { actionIcon.icon = "mdi:stop"; actionIcon.setAttribute("icon", "mdi:stop"); actionBtn.style.color = "var(--error-color, #ff453a)"; }
-    else if (locked) { actionIcon.icon = "mdi:lock"; actionIcon.setAttribute("icon", "mdi:lock"); actionBtn.style.color = "var(--warning-color, #ff9500)"; }
-    else { actionIcon.icon = "mdi:lock-open-variant"; actionIcon.setAttribute("icon", "mdi:lock-open-variant"); actionBtn.style.color = "var(--secondary-text-color)"; }
 
-    this.shadowRoot.getElementById("handleBox").style.backgroundColor = locked ? "var(--disabled-text-color, rgba(160,160,160,0.45))" : "var(--primary-text-color)";
-    const modeKey = this._getModeKey(targetPos);
-    this.shadowRoot.getElementById("modeTxt").textContent = modeKey ? `${this._t("mode")} : ${this._t(modeKey)}` : "";
+    nameTxt.textContent = this._config.name || cover?.attributes?.friendly_name || this._t("default_name");
+    mainIcon.setAttribute("icon", this._config.icon || "mdi:window-shutter");
 
-    const nextBox = this.shadowRoot.getElementById("nextAutoBox");
-    const auto = this._computeLocalNextAuto(locked, modeKey, targetPos);
-    nextBox.textContent = "";
-    if (auto.time) {
-      const ico = document.createElement("ha-icon"); ico.icon = auto.dir === "up" ? "mdi:arrow-up" : "mdi:arrow-down"; ico.setAttribute("icon", ico.icon);
-      const sp = document.createElement("span"); sp.textContent = auto.time; nextBox.append(ico, sp);
-    }
-
-    if (!this._dragging) {
-      if (this._justReleased) {
-        this._justReleased = false;
-        const diff = Math.abs(targetPos - realPos);
-        const durSec = diff === 0 ? 0.3 : (diff / 100) * travel;
-        this._animateTo(realPos, targetPos, durSec, targetPos === 0);
-      } else if (moving && this._animTarget !== targetPos) {
-        const startFrom = this._currentAnimPos;
-        const diff = Math.abs(targetPos - startFrom);
-        const durSec = (diff / 100) * travel;
-        this._animateTo(startFrom, targetPos, durSec, targetPos === 0);
-      }       } else if (!moving && !this._syncingText) {
-        if (this._rafId) {
-          cancelAnimationFrame(this._rafId);
-          this._rafId = null;
-        }
-        this._animTarget = null;
-        this._currentAnimPos = targetPos;
-        this._applyVisualPosition(targetPos, false, targetPos === 0);
+    if (mvt === "opening") {
+      stateTxt.textContent = `${this._t("opening")} (${pos}%)`;
+      stateTxt.style.color = "var(--success-color, #4caf50)";
+    } else if (mvt === "closing") {
+      stateTxt.textContent = `${this._t("closing")} (${pos}%)`;
+      stateTxt.style.color = "var(--warning-color, #ff9800)";
+    } else {
+      stateTxt.style.color = "var(--primary-text-color)";
+      if (pos === 0) {
+        stateTxt.textContent = this._t("closed");
+      } else if (pos <= persiennePos) {
+        stateTxt.textContent = `${this._t("persienne")} (${pos}%)`;
+      } else if (pos === 100) {
+        stateTxt.textContent = this._t("open");
+      } else {
+        stateTxt.textContent = `${pos}%`;
       }
+    }
+
+    if (mvt === "opening" || mvt === "closing") {
+      actionIcon.setAttribute("icon", "mdi:stop");
+      actionIcon.style.color = "var(--error-color, #f44336)";
+    } else if (locked) {
+      actionIcon.setAttribute("icon", "mdi:lock");
+      actionIcon.style.color = "var(--warning-color, #ff9800)";
+    } else {
+      actionIcon.setAttribute("icon", "mdi:lock-open");
+      actionIcon.style.color = "var(--secondary-text-color)";
+    }
+
+    const closedPct = 100 - pos;
+    slatsBox.style.height = `${closedPct}%`;
+    slatsBox.classList.toggle("closed", pos === 0);
+
+    const handleTop = Math.min(Math.max(closedPct, 4), 94);
+    handleBox.style.top = `calc(${handleTop}% - 3px)`;
+
+    const modeKey = this._getModeKey(pos);
+    modeTxt.textContent = `${this._t("mode")}: ${this._t(modeKey)}`;
+
+    nextAutoBox.textContent = "";
+    const nextEntId = this._config.next_auto_entity;
+    const nextSt = nextEntId ? this._hass?.states?.[nextEntId] : null;
+    const rawVal = nextSt?.state ? String(nextSt.state).trim() : "";
+
+    if (
+      !locked &&
+      nextSt &&
+      rawVal &&
+      rawVal !== "unavailable" &&
+      rawVal !== "unknown" &&
+      rawVal.toLowerCase() !== "none" &&
+      rawVal !== "-"
+    ) {
+      const attrs = nextSt.attributes || {};
+      const dirHint = `${rawVal} ${attrs.action || ""} ${attrs.direction || ""} ${attrs.friendly_name || ""}`.toLowerCase();
+
+      let arrowIcon = attrs.icon || "mdi:clock-outline";
+      if (dirHint.includes("open") || dirHint.includes("ouvr") || dirHint.includes("up") || dirHint.includes("mont") || dirHint.includes("day") || dirHint.includes("jour") || dirHint.includes("↑")) {
+        arrowIcon = "mdi:arrow-up";
+      } else if (dirHint.includes("clos") || dirHint.includes("ferm") || dirHint.includes("down") || dirHint.includes("desc") || dirHint.includes("night") || dirHint.includes("nuit") || dirHint.includes("↓")) {
+        arrowIcon = "mdi:arrow-down";
+      }
+
+      const ic = document.createElement("ha-icon");
+      ic.setAttribute("icon", arrowIcon);
+      const sp = document.createElement("span");
+      sp.textContent = rawVal;
+      nextAutoBox.append(ic, sp);
     }
   }
 }
 
-if (!customElements.get("smart-shutter-card")) {
-  customElements.define("smart-shutter-card", SmartShutterCard);
-  window.customCards = window.customCards || [];
-  window.customCards.push({ type: "smart-shutter-card", name: "Smart Shutter Card", description: "Animated roller shutter card with tilt preset, lock, and modes.", preview: true });
-}
+customElements.define("smart-shutter-card", SmartShutterCard);
+
+window.customCards = window.customCards || [];
+window.customCards.push({
+  type: "smart-shutter-card",
+  name: "Smart Shutter Card",
+  description: "Interactive roller shutter card with local movement tracking, lock, and haptic feedback.",
+});
