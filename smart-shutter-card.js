@@ -272,8 +272,110 @@ class SmartShutterCard extends HTMLElement {
       }
     }
   }
-set hass(hass) 
+  set hass(hass) {
+    const oldHass = this._hass;
+    this._hass = hass;
+    if (!this._config || !hass) return;
+    this._ensureServerEntities();
 
+    const entityId = this._config.entity;
+    const oldState = oldHass?.states?.[entityId];
+    const newState = hass.states?.[entityId];
+
+    // 1. Écoute des remontées d'état réelles (Overkiz, Zigbee, Shelly, bouton mural...)
+    if (
+      oldState &&
+      newState &&
+      oldState !== newState &&
+      oldState.state !== "unavailable" &&
+      oldState.state !== "unknown" &&
+      newState.state !== "unavailable" &&
+      newState.state !== "unknown"
+    ) {
+      const oldPos = oldState.attributes?.current_position;
+      const newPos = newState.attributes?.current_position;
+      const stateChanged = oldState.state !== newState.state;
+      const posChanged = oldPos !== newPos && newPos !== undefined;
+
+      if (stateChanged || posChanged) {
+        const isPhysicalAction =
+          newState.context?.user_id === null &&
+          newState.context?.parent_id === null;
+
+        if (isPhysicalAction && newState.state === "opening") {
+          this._setModeKey("manual");
+          this._startLocalMovement("opening", 100);
+        } else if (isPhysicalAction && newState.state === "closing") {
+          this._setModeKey("manual");
+          this._startLocalMovement("closing", 0);
+        } else if (newState.state !== "opening" && newState.state !== "closing") {
+          this._localMoving = null;
+          this._localTarget = null;
+          this._settledTarget = null;
+          if (this._moveTimer) clearTimeout(this._moveTimer);
+          if (this._rafId) {
+            cancelAnimationFrame(this._rafId);
+            this._rafId = null;
+          }
+
+          const realPos = newPos !== undefined
+            ? Number(newPos)
+            : (newState.state === "closed" ? 0 : 100);
+
+          this._currentAnimPos = realPos;
+
+          if (realPos === 0 || newState.state === "closed") {
+            this._setModeKey("night");
+          } else if (realPos === 100) {
+            this._setModeKey("day");
+          } else if (isPhysicalAction) {
+            this._setModeKey("manual");
+          }
+        }
+      }
+    }
+
+    // 2. Écoute des commandes lancées depuis Home Assistant (interface ou automatisations)
+    if (!this._subscribed && hass.connection) {
+      this._subscribed = true;
+      hass.connection.subscribeEvents((ev) => {
+        const d = ev?.data;
+        if (!d || d.domain !== "cover") return;
+        const sd = d.service_data || {};
+        const tgt = d.target || {};
+        const rawEnts = sd.entity_id || tgt.entity_id || [];
+        const ents = Array.isArray(rawEnts) ? rawEnts : [rawEnts];
+        if (!ents.includes(this._config.entity)) return;
+
+        const cover = this._hass?.states?.[this._config.entity];
+        const cur = Math.round(
+          this._currentAnimPos ??
+          cover?.attributes?.current_position ??
+          (cover?.state === "closed" ? 0 : 100)
+        );
+
+        if (d.service === "open_cover") {
+          this._setModeKey("day");
+          if (cur < 100) {
+            this._startLocalMovement("opening", 100);
+          }
+        } else if (d.service === "close_cover") {
+          this._setModeKey("night");
+          if (cur > 0) {
+            this._startLocalMovement("closing", 0);
+          }
+        } else if (d.service === "set_cover_position" && sd.position !== undefined) {
+          const pos = Number(sd.position);
+          this._setModeKey(pos === 0 ? "night" : pos === 100 ? "day" : "manual");
+          if (pos !== cur) {
+            this._startLocalMovement(pos > cur ? "opening" : "closing", pos);
+          }
+        }
+      }, "call_service").catch(() => {});
+    }
+
+    this._updateView();
+  }
   _render() {
     const root = this.shadowRoot;
     root.textContent = "";
@@ -362,7 +464,6 @@ set hass(hass)
 
       this._haptic("medium");
 
-      // Si le volet est fermé (0 %), un clic sur l'icône l'ouvre (100 %)
       if (curPos === 0) {
         this._setModeKey("day");
         this._startLocalMovement("opening", 100);
@@ -370,7 +471,6 @@ set hass(hass)
           this._hass.callService("cover", "open_cover", { entity_id: this._config.entity });
         }
       } else {
-        // Sinon (ouvert ou intermédiaire), un clic sur l'icône le ferme (0 %)
         this._setModeKey("night");
         this._startLocalMovement("closing", 0);
         if (this._config.entity !== "cover.demo_shutter") {
@@ -410,13 +510,11 @@ set hass(hass)
       const ratio = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
       let pct = Math.round((1 - ratio) * 100);
 
-      // Aimantation à ±2 % autour de la position Persienne
       const persiennePos = Number(this._config.persienne_position ?? 15);
       if (Math.abs(pct - persiennePos) <= 2) {
         pct = persiennePos;
       }
 
-      // Retour haptique cranté tous les 5 % ou sur les positions clés (0 %, 100 %, Persienne)
       const step = Math.floor(pct / 5);
       const isPersienne = pct === persiennePos;
       const isEnd = pct === 0 || pct === 100;
@@ -465,7 +563,6 @@ set hass(hass)
         (cover?.state === "closed" ? 0 : 100)
       );
 
-      // Si le volet est déjà à la position demandée (ex: fermé à 0% -> 0%, ou ouvert à 100% -> 100%), rien ne se passe
       if (targetPos === curPos) {
         this._updateView();
         return;
@@ -497,8 +594,7 @@ set hass(hass)
     win.addEventListener("touchmove", onMove, { passive: false });
     win.addEventListener("touchend", onEnd);
   }
-
- _startLocalMovement(direction, targetPos) {
+  _startLocalMovement(direction, targetPos) {
     this._localMoving = direction;
     this._localTarget = targetPos;
     this._settledTarget = null;
@@ -555,7 +651,6 @@ set hass(hass)
     const isDemo = this._config.entity === "cover.demo_shutter";
     if (card) card.classList.toggle("demo", isDemo);
 
-    // Positionnement du trait pointillé Persienne
     const persiennePos = Number(this._config.persienne_position ?? 15);
     if (winBox) {
       winBox.style.backgroundPosition = `0 ${100 - persiennePos}%`;
@@ -566,7 +661,6 @@ set hass(hass)
     const coverState = cover?.state || "open";
     const mvt = coverState === "opening" || coverState === "closing" ? coverState : this._localMoving;
 
-    // Aspect grisé et curseur par défaut lorsque le volet est verrouillé
     if (winBox) {
       winBox.style.cursor = locked ? "default" : "ns-resize";
     }
@@ -605,7 +699,6 @@ set hass(hass)
     nameTxt.textContent = this._config.name || cover?.attributes?.friendly_name || this._t("default_name");
     mainIcon.setAttribute("icon", this._config.icon || "mdi:window-shutter");
 
-    // Texte d'état : Ouverture en vert, Fermeture en orange
     if (mvt === "opening") {
       stateTxt.textContent = `${this._t("opening")} (${pos}%)`;
       stateTxt.style.color = "var(--success-color, #4caf50)";
@@ -625,7 +718,6 @@ set hass(hass)
       }
     }
 
-    // Icône Stop (rouge) / Cadenas verrouillé (orange) / Cadenas déverrouillé
     if (mvt === "opening" || mvt === "closing") {
       actionIcon.setAttribute("icon", "mdi:stop");
       actionIcon.style.color = "var(--error-color, #f44336)";
@@ -647,7 +739,6 @@ set hass(hass)
     const modeKey = this._getModeKey(pos);
     modeTxt.textContent = `${this._t("mode")}: ${this._t(modeKey)}`;
 
-    // Prochaine automatisation avec flèche (masqué si verrouillé, absent ou invalide)
     nextAutoBox.textContent = "";
     const nextEntId = this._config.next_auto_entity;
     const nextSt = nextEntId ? this._hass?.states?.[nextEntId] : null;
