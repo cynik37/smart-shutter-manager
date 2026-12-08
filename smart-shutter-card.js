@@ -303,28 +303,33 @@ class SmartShutterCard extends HTMLElement {
           newState.context?.parent_id === null;
 
         const displayedPos = Math.round(
+          this._settledTarget ??
           this._currentAnimPos ??
           oldPos ??
           (oldState.state === "closed" ? 0 : 100)
         );
 
-        // A. Le moteur démarre réellement un mouvement physique : durée normale (travel_time)
+        // A. Le moteur signale explicitement qu'il démarre un mouvement physique : durée normale
         if (isPhysicalAction && newState.state === "opening") {
+          this._settledTarget = null;
           this._setModeKey("manual");
           if (displayedPos < 100) {
             this._startLocalMovement("opening", 100);
           }
         } else if (isPhysicalAction && newState.state === "closing") {
+          this._settledTarget = null;
           this._setModeKey("manual");
           if (displayedPos > 0) {
             this._startLocalMovement("closing", 0);
           }
         } 
-        // B. Le moteur remonte une nouvelle position déjà atteinte (ex: Overkiz) : rattrapage rapide (1,2 s)
+        // B. Le moteur remonte une nouvelle position ou la position réelle après un Stop
         else if (newState.state !== "opening" && newState.state !== "closing") {
           const realPos = newPos !== undefined
             ? Number(newPos)
             : (newState.state === "closed" ? 0 : 100);
+
+          this._settledTarget = null;
 
           if (realPos === 0 || newState.state === "closed") {
             this._setModeKey("night");
@@ -334,14 +339,13 @@ class SmartShutterCard extends HTMLElement {
             this._setModeKey("manual");
           }
 
+          // Si la position réelle diffère de la position théorique affichée, rattrapage doux en 800 ms
           if (displayedPos !== realPos) {
             const dir = realPos > displayedPos ? "opening" : "closing";
-            // Rattrapage fluide en 1,2 seconde (1200 ms) au lieu du travel_time complet
-            this._startLocalMovement(dir, realPos, 1200);
+            this._startLocalMovement(dir, realPos, 800);
           } else {
             this._localMoving = null;
             this._localTarget = null;
-            this._settledTarget = null;
             if (this._moveTimer) clearTimeout(this._moveTimer);
             if (this._rafId) {
               cancelAnimationFrame(this._rafId);
@@ -367,22 +371,26 @@ class SmartShutterCard extends HTMLElement {
 
         const cover = this._hass?.states?.[this._config.entity];
         const cur = Math.round(
+          this._settledTarget ??
           this._currentAnimPos ??
           cover?.attributes?.current_position ??
           (cover?.state === "closed" ? 0 : 100)
         );
 
         if (d.service === "open_cover") {
+          this._settledTarget = null;
           this._setModeKey("day");
           if (cur < 100) {
             this._startLocalMovement("opening", 100);
           }
         } else if (d.service === "close_cover") {
+          this._settledTarget = null;
           this._setModeKey("night");
           if (cur > 0) {
             this._startLocalMovement("closing", 0);
           }
         } else if (d.service === "set_cover_position" && sd.position !== undefined) {
+          this._settledTarget = null;
           const pos = Number(sd.position);
           this._setModeKey(pos === 0 ? "night" : pos === 100 ? "day" : "manual");
           if (pos !== cur) {
@@ -706,21 +714,21 @@ class SmartShutterCard extends HTMLElement {
       pos = this._dragPercent;
     } else if (this._localMoving && this._currentAnimPos !== null) {
       pos = Math.round(this._currentAnimPos);
+    } else if (this._settledTarget !== null) {
+      // Conserve la position théorique figée au moment du Stop tant qu'Overkiz n'a pas envoyé la position réelle
+      pos = this._settledTarget;
+      this._currentAnimPos = pos;
     } else if (cover?.attributes?.current_position !== undefined) {
       pos = Number(cover.attributes.current_position);
       this._currentAnimPos = pos;
-      this._settledTarget = null;
     } else if (coverState === "closed") {
       pos = 0;
       this._currentAnimPos = 0;
-      this._settledTarget = null;
-    } else if (this._settledTarget !== null) {
-      pos = this._settledTarget;
-      this._currentAnimPos = pos;
     } else {
       pos = 100;
       this._currentAnimPos = 100;
     }
+
 
     nameTxt.textContent = this._config.name || cover?.attributes?.friendly_name || this._t("default_name");
     mainIcon.setAttribute("icon", this._config.icon || "mdi:window-shutter");
