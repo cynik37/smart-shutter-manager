@@ -649,12 +649,14 @@ set hass(hass)
     modeTxt.textContent = `${this._t("mode")}: ${this._t(modeKey)}`;
 
     // Prochaine automatisation avec flèche (masqué si absent ou invalide)
+    // Prochaine automatisation avec flèche (masqué si verrouillé, absent ou invalide)
     nextAutoBox.textContent = "";
     const nextEntId = this._config.next_auto_entity;
     const nextSt = nextEntId ? this._hass?.states?.[nextEntId] : null;
     const rawVal = nextSt?.state ? String(nextSt.state).trim() : "";
 
     if (
+      !locked &&
       nextSt &&
       rawVal &&
       rawVal !== "unavailable" &&
