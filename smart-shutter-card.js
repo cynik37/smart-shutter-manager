@@ -778,7 +778,7 @@ class SmartShutterCard extends HTMLElement {
     slatsBox.style.transform = `translate3d(0, ${-exactPos}%, 0)`;
     slatsBox.classList.toggle("closed", pos === 0);
 
-    const handleTop = Math.min(Math.max(closedPct, 4), 97);
+    const handleTop = Math.min(Math.max(closedPct, 4), 100);
     handleBox.style.top = `calc(${handleTop}% - 3px)`;
 
     const modeKey = this._getModeKey(pos);
