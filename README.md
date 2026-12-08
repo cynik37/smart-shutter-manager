@@ -31,6 +31,10 @@ A modern, smooth, and 100% standalone Lovelace card to control your roller shutt
   * Displays the active mode in the bottom-left corner (**Day**, **Night**, or **Manual**).
   * Displays the time and direction (`↑` / `↓`) of the next scheduled automatic opening or closing in the bottom-right corner.
 * **Native Home Assistant Theme & Multi-Language Support**: Automatically adapts to your theme's colors, borders, and transparency, translates into 6 languages (`en`, `fr`, `de`, `nl`, `es`, `it`), and uses a native **6 columns × 3 rows** grid layout.
+* **Next Scheduled Automation (`next_auto_entity`)**:
+  * Optionally link any sensor or text helper displaying the next scheduled time (e.g. `08:00` or `21:30`).
+  * Automatically detects the movement direction (`↑` for opening/day, `↓` for closing/night) from the entity state, attributes (`action`, `direction`), or icon.
+  * Automatically hides the indicator if the entity is empty, `unavailable`, `unknown`, or when the shutter is locked.
 
 ---
 
@@ -72,6 +76,7 @@ travel_time: 18
 | `icon` | `string` | `mdi:window-shutter` | Top-left icon (tapping it triggers a full close). |
 | `persienne_position` | `number` | `15` | Opening percentage (`1` to `xx%`) corresponding to the tilt/ventilation preset. |
 | `travel_time` | `number` | `18` | Full travel duration in seconds (`5` to `120s`) that the shutter takes to close in real life. |
+| `next_auto_entity` | `string` | *(Optional)* | Entity ID (e.g. `sensor.*` or `input_text.*`) displaying the time of the next scheduled automation in the bottom-right corner (`↑` / `↓`). Automatically hidden when locked or unavailable. |
 
 ---
 ### 🤖 Using the Lock in Your Automations
@@ -118,6 +123,11 @@ Une carte Lovelace moderne, fluide et 100 % autonome pour piloter vos volets rou
   * Affiche en bas à gauche le mode actif (**Jour**, **Nuit** ou **Manuel**).
   * Affiche en bas à droite l'heure et le sens (`↑` / `↓`) de la prochaine ouverture ou fermeture automatique prévue.
 * **Adaptation native au thème Home Assistant & Multilingue** : épouse automatiquement les couleurs, bordures et transparences de votre thème clair ou sombre, traduit automatiquement en 6 langues (`en`, `fr`, `de`, `nl`, `es`, `it`), avec un format natif **6 colonnes × 3 lignes**.
+* **Prochaine automatisation programmée (`next_auto_entity`)** :
+  * Permet d'associer optionnellement un capteur ou une entrée texte indiquant l'heure de la prochaine action automatique (ex. `08:00` ou `21:30`).
+  * Affiche automatiquement la flèche correspondante (`↑` pour ouverture/jour, `↓` pour fermeture/nuit) en analysant l'état, les attributs (`action`, `direction`) ou l'icône de l'entité.
+  * Masque automatiquement l'affichage si le volet est verrouillé (cadenas actif) ou si l'entité est vide ou indisponible.
+
 
 ### 📦 Installation via HACS
 
@@ -155,6 +165,8 @@ travel_time: 18
 | `icon` | `string` | `mdi:window-shutter` | Icône affichée en haut à gauche (clic = fermeture complète). |
 | `persienne_position` | `number` | `15` | Pourcentage d'ouverture (`1` à `xx %`) correspondant au cran Persienne. |
 | `travel_time` | `number` | `18` | Temps complet en secondes (`5` à `120 s`) que le volet met pour se fermer IRL. |
+| `next_auto_entity` | `string` | *(Optionnel)* | Identifiant de l'entité (ex. `sensor.*` ou `input_text.*`) affichant l'heure de la prochaine automatisation en bas à droite (`↑` / `↓`). Masqué automatiquement si le volet est verrouillé ou l'entité indisponible. |
+
 
 ### 🤖 Utiliser le verrouillage dans vos automatisations
 
