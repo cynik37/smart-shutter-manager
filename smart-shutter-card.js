@@ -634,7 +634,7 @@ set hass(hass)
       actionIcon.setAttribute("icon", "mdi:lock");
       actionIcon.style.color = "var(--warning-color, #ff9800)";
     } else {
-      actionIcon.setAttribute("icon", "mdi:lock-open-outline");
+      actionIcon.setAttribute("icon", "mdi:lock-open");
       actionIcon.style.color = "var(--secondary-text-color)";
     }
 
