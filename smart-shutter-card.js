@@ -272,107 +272,7 @@ class SmartShutterCard extends HTMLElement {
       }
     }
   }
-  set hass(hass) {
-    const oldHass = this._hass;
-    this._hass = hass;
-    if (!this._config || !hass) return;
-    this._ensureServerEntities();
-
-    const entityId = this._config.entity;
-    const oldState = oldHass?.states?.[entityId];
-    const newState = hass.states?.[entityId];
-
-    // 1. Écoute des remontées d'état réelles (appui physique mural Overkiz, Zigbee, Shelly...)
-    // Fonctionne même si le volet est verrouillé pour rester fidèle à la réalité
-    if (
-      oldState &&
-      newState &&
-      oldState !== newState &&
-      oldState.state !== "unavailable" &&
-      oldState.state !== "unknown" &&
-      newState.state !== "unavailable" &&
-      newState.state !== "unknown"
-    ) {
-      const isPhysicalAction =
-        newState.context?.user_id === null &&
-        newState.context?.parent_id === null;
-
-      const oldPos = oldState.attributes?.current_position;
-      const newPos = newState.attributes?.current_position;
-      const stateChanged = oldState.state !== newState.state;
-      const posChanged = oldPos !== newPos && newPos !== undefined;
-
-      if (isPhysicalAction && (stateChanged || posChanged)) {
-        const curPos = Math.round(
-          this._currentAnimPos ??
-          oldPos ??
-          (oldState.state === "closed" ? 0 : 100)
-        );
-
-        if (newState.state === "opening" && curPos < 100) {
-          this._setModeKey("manual");
-          this._startLocalMovement("opening", 100);
-        } else if (newState.state === "closing" && curPos > 0) {
-          this._setModeKey("manual");
-          this._startLocalMovement("closing", 0);
-        } else if (posChanged) {
-          this._setModeKey("manual");
-          this._localMoving = null;
-          this._localTarget = null;
-          if (this._moveTimer) clearTimeout(this._moveTimer);
-          if (this._rafId) {
-            cancelAnimationFrame(this._rafId);
-            this._rafId = null;
-          }
-          this._animTarget = null;
-          this._settledTarget = Number(newPos);
-        }
-      }
-    }
-
-    // 2. Écoute des commandes lancées depuis Home Assistant (interface ou automatisations)
-    if (!this._subscribed && hass.connection) {
-      this._subscribed = true;
-      hass.connection.subscribeEvents((ev) => {
-        const d = ev?.data;
-        if (!d || d.domain !== "cover") return;
-        const sd = d.service_data || {};
-        const tgt = d.target || {};
-        const rawEnts = sd.entity_id || tgt.entity_id || [];
-        const ents = Array.isArray(rawEnts) ? rawEnts : [rawEnts];
-        if (!ents.includes(this._config.entity)) return;
-
-        const cover = this._hass?.states?.[this._config.entity];
-        const cur = Math.round(
-          this._currentAnimPos ??
-          cover?.attributes?.current_position ??
-          (cover?.state === "closed" ? 0 : 100)
-        );
-
-        if (d.service === "open_cover") {
-          this._setModeKey("day");
-          // N'anime pas et n'affiche pas Stop si le volet est déjà ouvert à 100 %
-          if (cur < 100) {
-            this._startLocalMovement("opening", 100);
-          }
-        } else if (d.service === "close_cover") {
-          this._setModeKey("night");
-          // N'anime pas et n'affiche pas Stop si le volet est déjà fermé à 0 %
-          if (cur > 0) {
-            this._startLocalMovement("closing", 0);
-          }
-        } else if (d.service === "set_cover_position" && sd.position !== undefined) {
-          const pos = Number(sd.position);
-          this._setModeKey(pos === 0 ? "night" : pos === 100 ? "day" : "manual");
-          if (pos !== cur) {
-            this._startLocalMovement(pos > cur ? "opening" : "closing", pos);
-          }
-        }
-      }, "call_service").catch(() => {});
-    }
-
-    this._updateView();
-  }
+set hass(hass) 
 
   _render() {
     const root = this.shadowRoot;
@@ -598,7 +498,7 @@ class SmartShutterCard extends HTMLElement {
     win.addEventListener("touchend", onEnd);
   }
 
-  _startLocalMovement(direction, targetPos) {
+ _startLocalMovement(direction, targetPos) {
     this._localMoving = direction;
     this._localTarget = targetPos;
     this._settledTarget = null;
@@ -628,6 +528,8 @@ class SmartShutterCard extends HTMLElement {
         this._localMoving = null;
         this._localTarget = null;
         this._settledTarget = targetPos;
+        if (targetPos === 0) this._setModeKey("night");
+        else if (targetPos === 100) this._setModeKey("day");
         this._updateView();
       }
     };
@@ -684,15 +586,18 @@ class SmartShutterCard extends HTMLElement {
       pos = this._dragPercent;
     } else if (this._localMoving && this._currentAnimPos !== null) {
       pos = Math.round(this._currentAnimPos);
-    } else if (this._settledTarget !== null) {
-      pos = this._settledTarget;
-      this._currentAnimPos = pos;
     } else if (cover?.attributes?.current_position !== undefined) {
+      // Priorité à la position réelle renvoyée par Home Assistant / Overkiz
       pos = Number(cover.attributes.current_position);
       this._currentAnimPos = pos;
+      this._settledTarget = null;
     } else if (coverState === "closed") {
       pos = 0;
       this._currentAnimPos = 0;
+      this._settledTarget = null;
+    } else if (this._settledTarget !== null) {
+      pos = this._settledTarget;
+      this._currentAnimPos = pos;
     } else {
       pos = 100;
       this._currentAnimPos = 100;
