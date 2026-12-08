@@ -438,8 +438,16 @@ class SmartShutterCard extends HTMLElement {
         );
         background-size: 100% 1px; background-repeat: no-repeat; overflow: hidden; touch-action: none; cursor: ns-resize;
       }
-      .slats { position: absolute; inset: 0; background-image: repeating-linear-gradient(to bottom, var(--primary-text-color) 0px, var(--primary-text-color) 6px, transparent 6px, transparent 8px); opacity: 0.85; pointer-events: none; }
-      .slats.closed { background-image: repeating-linear-gradient(to bottom, var(--primary-text-color) 0px, var(--primary-text-color) 6px, transparent 6px, transparent 7px); opacity: 0.90; }
+      .slats {
+        position: absolute; inset: 0;
+        background-image: repeating-linear-gradient(to bottom, var(--primary-text-color) 0px, var(--primary-text-color) 6px, transparent 6px, transparent 8px);
+        opacity: 0.85; pointer-events: none;
+        will-change: transform;
+      }
+      .slats.closed {
+        background-image: repeating-linear-gradient(to bottom, var(--primary-text-color) 0px, var(--primary-text-color) 6px, transparent 6px, transparent 7px);
+        opacity: 0.90;
+      }
       .handle { position: absolute; left: 50%; transform: translateX(-50%); width: 44px; height: 5px; border-radius: 99px; background-color: var(--primary-text-color); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35); pointer-events: none; }
       .footer { position: absolute; bottom: 5px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-style: italic; font-weight: 500; color: var(--secondary-text-color); opacity: 0.65; pointer-events: none; }
       .next-auto { display: inline-flex; align-items: center; gap: 2px; }
@@ -643,7 +651,6 @@ class SmartShutterCard extends HTMLElement {
     const step = (now) => {
       const elapsed = now - startTime;
       const progress = Math.min(elapsed / durationMs, 1);
-      // Lissage doux en fin de rattrapage rapide (ease-out) si customDurationMs est utilisé
       const easedProgress = customDurationMs !== null
         ? 1 - Math.pow(1 - progress, 2)
         : progress;
@@ -685,6 +692,7 @@ class SmartShutterCard extends HTMLElement {
     const isDemo = this._config.entity === "cover.demo_shutter";
     if (card) card.classList.toggle("demo", isDemo);
 
+    // Positionnement du trait pointillé Persienne
     const persiennePos = Number(this._config.persienne_position ?? 15);
     if (winBox) {
       winBox.style.backgroundPosition = `0 ${100 - persiennePos}%`;
@@ -695,6 +703,7 @@ class SmartShutterCard extends HTMLElement {
     const coverState = cover?.state || "open";
     const mvt = coverState === "opening" || coverState === "closing" ? coverState : this._localMoving;
 
+    // Aspect grisé et curseur par défaut lorsque le volet est verrouillé
     if (winBox) {
       winBox.style.cursor = locked ? "default" : "ns-resize";
     }
@@ -709,30 +718,31 @@ class SmartShutterCard extends HTMLElement {
       handleBox.style.opacity = locked ? "0.45" : "1";
     }
 
-    let pos = 100;
+    let exactPos = 100;
     if (this._dragging) {
-      pos = this._dragPercent;
+      exactPos = this._dragPercent;
     } else if (this._localMoving && this._currentAnimPos !== null) {
-      pos = Math.round(this._currentAnimPos);
+      exactPos = this._currentAnimPos;
     } else if (this._settledTarget !== null) {
-      // Conserve la position théorique figée au moment du Stop tant qu'Overkiz n'a pas envoyé la position réelle
-      pos = this._settledTarget;
-      this._currentAnimPos = pos;
+      exactPos = this._settledTarget;
+      this._currentAnimPos = exactPos;
     } else if (cover?.attributes?.current_position !== undefined) {
-      pos = Number(cover.attributes.current_position);
-      this._currentAnimPos = pos;
+      exactPos = Number(cover.attributes.current_position);
+      this._currentAnimPos = exactPos;
     } else if (coverState === "closed") {
-      pos = 0;
+      exactPos = 0;
       this._currentAnimPos = 0;
     } else {
-      pos = 100;
+      exactPos = 100;
       this._currentAnimPos = 100;
     }
 
+    const pos = Math.round(exactPos);
 
     nameTxt.textContent = this._config.name || cover?.attributes?.friendly_name || this._t("default_name");
     mainIcon.setAttribute("icon", this._config.icon || "mdi:window-shutter");
 
+    // Texte d'état : Ouverture en vert, Fermeture en orange
     if (mvt === "opening") {
       stateTxt.textContent = `${this._t("opening")} (${pos}%)`;
       stateTxt.style.color = "var(--success-color, #4caf50)";
@@ -752,6 +762,7 @@ class SmartShutterCard extends HTMLElement {
       }
     }
 
+    // Icône Stop (rouge) / Cadenas verrouillé (orange) / Cadenas déverrouillé
     if (mvt === "opening" || mvt === "closing") {
       actionIcon.setAttribute("icon", "mdi:stop");
       actionIcon.style.color = "var(--error-color, #f44336)";
@@ -763,16 +774,17 @@ class SmartShutterCard extends HTMLElement {
       actionIcon.style.color = "var(--secondary-text-color)";
     }
 
-    const closedPct = 100 - pos;
-    slatsBox.style.height = `${closedPct}%`;
+    const closedPct = 100 - exactPos;
+    slatsBox.style.transform = `translate3d(0, ${-exactPos}%, 0)`;
     slatsBox.classList.toggle("closed", pos === 0);
 
-    const handleTop = Math.min(Math.max(closedPct, 4), 94);
+    const handleTop = Math.min(Math.max(closedPct, 4), 97);
     handleBox.style.top = `calc(${handleTop}% - 3px)`;
 
     const modeKey = this._getModeKey(pos);
     modeTxt.textContent = `${this._t("mode")}: ${this._t(modeKey)}`;
 
+    // Prochaine automatisation avec flèche (masqué si verrouillé, absent ou invalide)
     nextAutoBox.textContent = "";
     const nextEntId = this._config.next_auto_entity;
     const nextSt = nextEntId ? this._hass?.states?.[nextEntId] : null;
