@@ -302,27 +302,29 @@ class SmartShutterCard extends HTMLElement {
           newState.context?.user_id === null &&
           newState.context?.parent_id === null;
 
+        const displayedPos = Math.round(
+          this._currentAnimPos ??
+          oldPos ??
+          (oldState.state === "closed" ? 0 : 100)
+        );
+
+        // A. Le moteur démarre réellement un mouvement physique : durée normale (travel_time)
         if (isPhysicalAction && newState.state === "opening") {
           this._setModeKey("manual");
-          this._startLocalMovement("opening", 100);
+          if (displayedPos < 100) {
+            this._startLocalMovement("opening", 100);
+          }
         } else if (isPhysicalAction && newState.state === "closing") {
           this._setModeKey("manual");
-          this._startLocalMovement("closing", 0);
-        } else if (newState.state !== "opening" && newState.state !== "closing") {
-          this._localMoving = null;
-          this._localTarget = null;
-          this._settledTarget = null;
-          if (this._moveTimer) clearTimeout(this._moveTimer);
-          if (this._rafId) {
-            cancelAnimationFrame(this._rafId);
-            this._rafId = null;
+          if (displayedPos > 0) {
+            this._startLocalMovement("closing", 0);
           }
-
+        } 
+        // B. Le moteur remonte une nouvelle position déjà atteinte (ex: Overkiz) : rattrapage rapide (1,2 s)
+        else if (newState.state !== "opening" && newState.state !== "closing") {
           const realPos = newPos !== undefined
             ? Number(newPos)
             : (newState.state === "closed" ? 0 : 100);
-
-          this._currentAnimPos = realPos;
 
           if (realPos === 0 || newState.state === "closed") {
             this._setModeKey("night");
@@ -330,6 +332,22 @@ class SmartShutterCard extends HTMLElement {
             this._setModeKey("day");
           } else if (isPhysicalAction) {
             this._setModeKey("manual");
+          }
+
+          if (displayedPos !== realPos) {
+            const dir = realPos > displayedPos ? "opening" : "closing";
+            // Rattrapage fluide en 1,2 seconde (1200 ms) au lieu du travel_time complet
+            this._startLocalMovement(dir, realPos, 1200);
+          } else {
+            this._localMoving = null;
+            this._localTarget = null;
+            this._settledTarget = null;
+            if (this._moveTimer) clearTimeout(this._moveTimer);
+            if (this._rafId) {
+              cancelAnimationFrame(this._rafId);
+              this._rafId = null;
+            }
+            this._currentAnimPos = realPos;
           }
         }
       }
@@ -376,6 +394,7 @@ class SmartShutterCard extends HTMLElement {
 
     this._updateView();
   }
+
   _render() {
     const root = this.shadowRoot;
     root.textContent = "";
@@ -594,7 +613,7 @@ class SmartShutterCard extends HTMLElement {
     win.addEventListener("touchmove", onMove, { passive: false });
     win.addEventListener("touchend", onEnd);
   }
-  _startLocalMovement(direction, targetPos) {
+  _startLocalMovement(direction, targetPos, customDurationMs = null) {
     this._localMoving = direction;
     this._localTarget = targetPos;
     this._settledTarget = null;
@@ -608,13 +627,20 @@ class SmartShutterCard extends HTMLElement {
     const startPos = this._currentAnimPos ?? (direction === "opening" ? 0 : 100);
     const distance = Math.abs(targetPos - startPos);
     const fullTimeMs = (this._config.travel_time || 18) * 1000;
-    const durationMs = Math.max(400, (distance / 100) * fullTimeMs);
+    const durationMs = customDurationMs !== null
+      ? customDurationMs
+      : Math.max(400, (distance / 100) * fullTimeMs);
     const startTime = performance.now();
 
     const step = (now) => {
       const elapsed = now - startTime;
       const progress = Math.min(elapsed / durationMs, 1);
-      this._currentAnimPos = startPos + (targetPos - startPos) * progress;
+      // Lissage doux en fin de rattrapage rapide (ease-out) si customDurationMs est utilisé
+      const easedProgress = customDurationMs !== null
+        ? 1 - Math.pow(1 - progress, 2)
+        : progress;
+
+      this._currentAnimPos = startPos + (targetPos - startPos) * easedProgress;
       this._updateView();
 
       if (progress < 1 && this._localMoving) {
